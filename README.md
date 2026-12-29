@@ -15,7 +15,7 @@ El tamaño que se muestra es una estimación. Todavía no se comprueba si git ra
 
 ## Desarrollo
 
-Necesitas Node 22, Rust estable git y los [requisitos de Tauri](https://v2.tauri.app/start/prerequisites) para tu sistema.
+Necesitas Node 22, Rust estable, git y los [requisitos de Tauri](https://v2.tauri.app/start/prerequisites) para tu sistema.
 
 ```sh
 npm install
