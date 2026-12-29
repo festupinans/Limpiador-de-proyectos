@@ -1,0 +1,31 @@
+[package]
+name = "limpiador-de-proyectos"
+version = "0.1.0"
+description = "Mide y limpia archivos regenerables de proyectos de Unity, Unreal y web"
+authors = ["festupinans"]
+edition = "2024"
+
+[lib]
+# El sufijo evita un choque de nombres con el binario en Windows.
+name = "limpiador_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dunce = "1"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = true

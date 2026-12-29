@@ -1,0 +1,113 @@
+//! Guarda la lista de proyectos y los ajustes en un archivo local.
+
+use crate::detect::ProjectKind;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Es,
+    En,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    pub path: PathBuf,
+    pub name: String,
+    pub kind: ProjectKind,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Data {
+    pub language: Language,
+    pub projects: Vec<Project>,
+}
+
+pub struct Store {
+    file: PathBuf,
+    pub data: Data,
+}
+
+impl Store {
+    /// Abre el archivo. Si está dañado lo aparta, para no perder su contenido.
+    pub fn open(file: PathBuf) -> io::Result<Self> {
+        let data = match fs::read(&file) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(data) => data,
+                Err(_) => {
+                    fs::rename(&file, file.with_extension("damaged.json"))?;
+                    Data::default()
+                }
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Data::default(),
+            Err(e) => return Err(e),
+        };
+        Ok(Self { file, data })
+    }
+
+    /// Aplica un cambio y lo guarda. Si no se puede guardar, el cambio se descarta.
+    pub fn update(&mut self, change: impl FnOnce(&mut Data)) -> io::Result<()> {
+        let mut next = self.data.clone();
+        change(&mut next);
+        write_atomic(&self.file, &serde_json::to_vec_pretty(&next)?)?;
+        self.data = next;
+        Ok(())
+    }
+}
+
+/// Escribe en un archivo temporal y lo renombra, para no dejarlo a medias.
+fn write_atomic(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let temp = file.with_extension("tmp");
+    fs::write(&temp, bytes)?;
+    fs::rename(&temp, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Tree;
+
+    #[test]
+    fn keeps_changes_between_sessions() {
+        let t = Tree::new();
+        let file = t.path("datos/proyectos.json");
+        let project = Project {
+            path: t.path("web"),
+            name: "web".into(),
+            kind: ProjectKind::Web,
+        };
+        let mut store = Store::open(file.clone()).unwrap();
+        store
+            .update(|d| {
+                d.projects.push(project.clone());
+                d.language = Language::En;
+            })
+            .unwrap();
+        // La segunda escritura reemplaza un archivo que ya existe.
+        store.update(|d| d.projects.push(project.clone())).unwrap();
+
+        let again = Store::open(file).unwrap();
+        assert_eq!(again.data.projects.len(), 2);
+        assert_eq!(again.data.language, Language::En);
+    }
+
+    #[test]
+    fn sets_a_damaged_file_aside() {
+        let t = Tree::new();
+        let file = t.path("proyectos.json");
+        fs::write(&file, "{ roto").unwrap();
+        assert_eq!(Store::open(file).unwrap().data, Data::default());
+        assert_eq!(
+            fs::read_to_string(t.path("proyectos.damaged.json")).unwrap(),
+            "{ roto"
+        );
+    }
+}
