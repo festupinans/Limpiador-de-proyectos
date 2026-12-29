@@ -285,7 +285,9 @@ mod tests {
     fn snapshot(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
         let mut all = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let meta = entry.metadata().unwrap();
+            // En Windows, `entry.metadata()` puede traer la fecha de una carpeta
+            // con retraso; esta consulta lee la del propio elemento.
+            let meta = std::fs::symlink_metadata(entry.path()).unwrap();
             if meta.is_dir() {
                 all.extend(snapshot(&entry.path()));
             }
