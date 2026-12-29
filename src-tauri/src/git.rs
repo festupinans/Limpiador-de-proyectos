@@ -424,7 +424,8 @@ mod tests {
     use super::*;
     use crate::testing::Tree;
 
-    fn git(dir: &Path, args: &[&str]) -> String {
+    /// Ejecuta git con una identidad propia: la máquina puede no tener ninguna.
+    fn try_git(dir: &Path, args: &[&str]) -> Result<String> {
         let config = [
             "-c",
             "user.name=Prueba",
@@ -433,7 +434,11 @@ mod tests {
             "-c",
             "commit.gpgsign=false",
         ];
-        run(dir, &[&config, args].concat()).unwrap()
+        run(dir, &[&config, args].concat())
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        try_git(dir, args).unwrap()
     }
 
     fn commit(dir: &Path, message: &str) {
@@ -584,7 +589,7 @@ mod tests {
         git(&a, &["checkout", "-q", "main"]);
         write(&a, "uno.txt", "main\n");
         commit(&a, "en main");
-        assert!(run(&a, &["merge", "otra"]).is_err());
+        assert!(try_git(&a, &["merge", "otra"]).is_err());
         assert_eq!(changes(&a), vec![("uno.txt".into(), Change::Conflicted)]);
 
         git(&a, &["reset", "-q", "--hard"]);
