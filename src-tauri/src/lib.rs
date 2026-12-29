@@ -1,4 +1,5 @@
 mod detect;
+mod git;
 mod measure;
 mod rules;
 mod store;
@@ -6,6 +7,7 @@ mod store;
 mod testing;
 
 use detect::Found;
+use git::GitError;
 use measure::Size;
 use rules::{Recovery, Selection};
 use serde::Serialize;
@@ -24,7 +26,22 @@ enum AppError {
     NotAProject,
     UnknownProject,
     Save(String),
+    GitMissing,
+    NotARepository,
+    GitTimeout,
+    Git(String),
     Internal(String),
+}
+
+impl From<GitError> for AppError {
+    fn from(error: GitError) -> Self {
+        match error {
+            GitError::Missing => Self::GitMissing,
+            GitError::NotARepository => Self::NotARepository,
+            GitError::Timeout => Self::GitTimeout,
+            GitError::Failed(detail) => Self::Git(detail),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -97,10 +114,7 @@ fn read_project(path: &Path) -> Result<Project, AppError> {
     Ok(Project { path, name, kind })
 }
 
-fn measure_folders(project: &Project) -> Result<Vec<Folder>, AppError> {
-    if !project.path.is_dir() {
-        return Err(AppError::NotFound);
-    }
+fn measure_folders(project: &Project) -> Vec<Folder> {
     let mut folders: Vec<Folder> = rules::candidates(&project.path, project.kind)
         .into_iter()
         .map(|c| Folder {
@@ -116,7 +130,7 @@ fn measure_folders(project: &Project) -> Result<Vec<Folder>, AppError> {
         })
         .collect();
     folders.sort_by_key(|f| std::cmp::Reverse(f.size.bytes));
-    Ok(folders)
+    folders
 }
 
 /// Ejecuta trabajo de disco fuera del hilo de la interfaz.
@@ -170,12 +184,12 @@ async fn discover_projects(root: PathBuf) -> Result<Vec<Found>, AppError> {
     blocking(move || Ok(detect::discover(&real_dir(&root)?))).await
 }
 
-#[tauri::command]
-async fn measure_project(
-    path: PathBuf,
+/// Ejecuta trabajo sobre un proyecto de la lista. Rechaza rutas arbitrarias.
+async fn on_project<T: Send + 'static>(
     store: State<'_, AppStore>,
-) -> Result<Vec<Folder>, AppError> {
-    // Solo se miden proyectos de la lista, no rutas arbitrarias.
+    path: PathBuf,
+    work: impl FnOnce(&Project) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
     let project = lock(&store)
         .data
         .projects
@@ -183,7 +197,58 @@ async fn measure_project(
         .find(|p| p.path == path)
         .cloned()
         .ok_or(AppError::UnknownProject)?;
-    blocking(move || measure_folders(&project)).await
+    blocking(move || {
+        if project.path.is_dir() {
+            work(&project)
+        } else {
+            Err(AppError::NotFound)
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn measure_project(
+    path: PathBuf,
+    store: State<'_, AppStore>,
+) -> Result<Vec<Folder>, AppError> {
+    on_project(store, path, |p| Ok(measure_folders(p))).await
+}
+
+#[tauri::command]
+async fn git_status(path: PathBuf, store: State<'_, AppStore>) -> Result<git::Status, AppError> {
+    on_project(store, path, |p| Ok(git::status(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_fetch(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
+    on_project(store, path, |p| Ok(git::fetch(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_history(
+    path: PathBuf,
+    store: State<'_, AppStore>,
+) -> Result<Vec<git::Commit>, AppError> {
+    on_project(store, path, |p| Ok(git::history(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_file_diff(
+    path: PathBuf,
+    file: git::ChangedFileRef,
+    store: State<'_, AppStore>,
+) -> Result<git::Diff, AppError> {
+    on_project(store, path, move |p| Ok(git::file_diff(&p.path, &file)?)).await
+}
+
+#[tauri::command]
+async fn git_commit_diff(
+    path: PathBuf,
+    hash: String,
+    store: State<'_, AppStore>,
+) -> Result<git::Diff, AppError> {
+    on_project(store, path, move |p| Ok(git::commit_diff(&p.path, &hash)?)).await
 }
 
 pub fn run() {
@@ -200,7 +265,12 @@ pub fn run() {
             remove_project,
             set_language,
             discover_projects,
-            measure_project
+            measure_project,
+            git_status,
+            git_fetch,
+            git_history,
+            git_file_diff,
+            git_commit_diff
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar la aplicación");
@@ -235,7 +305,7 @@ mod tests {
         let before = snapshot(t.root());
 
         let project = read_project(t.root()).unwrap();
-        let folders = measure_folders(&project).unwrap();
+        let folders = measure_folders(&project);
 
         let sizes: Vec<_> = folders
             .iter()

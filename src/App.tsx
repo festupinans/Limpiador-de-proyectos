@@ -1,37 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "./api";
-import type { ErrorCode, Folder, Found, Language, Project } from "./api";
+import type { AppError, Folder, Found, GitStatus, Language, Loadable, Project } from "./api";
+import { ErrorText } from "./ErrorText";
 import { FoundDialog } from "./FoundDialog";
+import { gitSummary } from "./gitSummary";
 import { texts } from "./i18n";
 import { ProjectDetail } from "./ProjectDetail";
 import { formatSize, totals } from "./size";
-
-export type Measurement =
-  | { status: "loading" }
-  | { status: "ready"; folders: Folder[] }
-  | { status: "error"; code: ErrorCode };
 
 export function App() {
   const [language, setLanguage] = useState<Language>("es");
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [measurements, setMeasurements] = useState<Record<string, Measurement>>({});
+  const [measurements, setMeasurements] = useState<Record<string, Loadable<Folder[]>>>({});
+  const [statuses, setStatuses] = useState<Record<string, Loadable<GitStatus>>>({});
   const [found, setFound] = useState<Found[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const [error, setError] = useState<ErrorCode | null>(null);
+  const [error, setError] = useState<AppError | null>(null);
   const requested = useRef(new Set<string>());
   const t = texts[language];
 
   const measure = useCallback(async (path: string) => {
     requested.current.add(path);
     setMeasurements((all) => ({ ...all, [path]: { status: "loading" } }));
-    let result: Measurement;
-    try {
-      result = { status: "ready", folders: await api.measureProject(path) };
-    } catch (e) {
-      result = { status: "error", code: api.errorCode(e) };
-    }
+    const result = await api.load(api.measureProject(path));
     setMeasurements((all) => ({ ...all, [path]: result }));
+  }, []);
+
+  /** Actualiza el estado de git sin ocultar el anterior mientras llega. */
+  const refreshGit = useCallback(async (path: string) => {
+    const result = await api.load(api.gitStatus(path));
+    setStatuses((all) => ({ ...all, [path]: result }));
   }, []);
 
   /** Ejecuta una acción del usuario y muestra el error, si lo hay. */
@@ -40,7 +39,7 @@ export function App() {
     try {
       await action();
     } catch (e) {
-      setError(api.errorCode(e));
+      setError(api.toError(e));
     }
   };
 
@@ -53,7 +52,7 @@ export function App() {
       })
       .catch((e) => {
         setProjects([]);
-        setError(api.errorCode(e));
+        setError(api.toError(e));
       });
   }, []);
 
@@ -62,14 +61,26 @@ export function App() {
     document.title = t.title;
   }, [language, t]);
 
-  // Mide cada proyecto una vez, al aparecer en la lista.
+  // Lee cada proyecto una vez, al aparecer en la lista.
   useEffect(() => {
     for (const project of projects ?? []) {
       if (project.exists && !requested.current.has(project.path)) {
         void measure(project.path);
+        void refreshGit(project.path);
       }
     }
-  }, [projects, measure]);
+  }, [projects, measure, refreshGit]);
+
+  // Al volver a la ventana, git pudo cambiar desde otro programa.
+  useEffect(() => {
+    const refresh = () => {
+      for (const project of projects ?? []) {
+        if (project.exists) void refreshGit(project.path);
+      }
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [projects, refreshGit]);
 
   const add = (paths: string[]) =>
     run(async () => {
@@ -115,17 +126,17 @@ export function App() {
 
   const current = projects.find((p) => p.path === selected) ?? projects[0];
   const listed = projects.map((p) => measurements[p.path]);
-  const total = totals(listed.flatMap((m) => (m?.status === "ready" ? m.folders : [])));
+  const total = totals(listed.flatMap((m) => (m?.status === "ready" ? m.value : [])));
   const measuring = listed.some((m) => m?.status === "loading");
 
   const sizeLabel = (project: Project) => {
     const m = measurements[project.path];
     if (!project.exists) return t.missing;
     if (m?.status === "ready") {
-      const { auto, review } = totals(m.folders);
+      const { auto, review } = totals(m.value);
       return formatSize(auto + review, language);
     }
-    return m?.status === "error" ? t.error[m.code] : t.measuring;
+    return m?.status === "error" ? t.error[m.error.code] : t.measuring;
   };
 
   return (
@@ -155,6 +166,7 @@ export function App() {
                 <span>
                   {t.kind[project.kind]} · {sizeLabel(project)}
                 </span>
+                {project.exists && <span>{gitSummary(statuses[project.path], t)}</span>}
               </button>
             </li>
           ))}
@@ -180,16 +192,19 @@ export function App() {
       <main>
         {error && (
           <p className="error" role="alert">
-            {t.error[error]}
+            <ErrorText error={error} t={t} />
             <button onClick={() => setError(null)}>{t.close}</button>
           </p>
         )}
         {current ? (
           <ProjectDetail
+            key={current.path}
             project={current}
+            git={statuses[current.path]}
             measurement={measurements[current.path]}
             language={language}
             onMeasure={() => measure(current.path)}
+            onRefreshGit={() => refreshGit(current.path)}
             onRemove={() => remove(current.path)}
           />
         ) : (
@@ -198,7 +213,6 @@ export function App() {
             <p>{t.noProjectsHint}</p>
           </div>
         )}
-        <p className="notice">{t.onlyMeasures}</p>
       </main>
       {found && (
         <FoundDialog

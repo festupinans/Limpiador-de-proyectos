@@ -43,7 +43,62 @@ export interface Folder {
   unreadable: number;
 }
 
-export type ErrorCode = "notFound" | "notAProject" | "unknownProject" | "save" | "internal";
+export type Change = "added" | "modified" | "deleted" | "renamed" | "conflicted" | "untracked";
+
+export interface ChangedFile {
+  path: string;
+  from: string | null;
+  change: Change;
+}
+
+export interface GitStatus {
+  root: string;
+  branch: string | null;
+  upstream: string | null;
+  hasRemote: boolean;
+  hasCommits: boolean;
+  ahead: number;
+  behind: number;
+  files: ChangedFile[];
+  fileCount: number;
+  lastFetch: number | null;
+}
+
+export interface Commit {
+  hash: string;
+  author: string;
+  date: number;
+  subject: string;
+  local: boolean;
+}
+
+export interface Diff {
+  text: string;
+  truncated: boolean;
+}
+
+export type ErrorCode =
+  | "notFound"
+  | "notAProject"
+  | "unknownProject"
+  | "save"
+  | "gitMissing"
+  | "notARepository"
+  | "gitTimeout"
+  | "git"
+  | "internal";
+
+export interface AppError {
+  code: ErrorCode;
+  /** Mensaje técnico, sin traducir. */
+  detail?: string;
+}
+
+/** Datos que se piden a Rust y pueden tardar o fallar. */
+export type Loadable<T> =
+  | { status: "loading" }
+  | { status: "ready"; value: T }
+  | { status: "error"; error: AppError };
 
 export const loadState = () => invoke<AppState>("load_state");
 export const addProjects = (paths: string[]) => invoke<AppState>("add_projects", { paths });
@@ -52,12 +107,32 @@ export const setLanguage = (language: Language) => invoke<void>("set_language", 
 export const discoverProjects = (root: string) => invoke<Found[]>("discover_projects", { root });
 export const measureProject = (path: string) => invoke<Folder[]>("measure_project", { path });
 
+export const gitStatus = (path: string) => invoke<GitStatus>("git_status", { path });
+export const gitFetch = (path: string) => invoke<void>("git_fetch", { path });
+export const gitHistory = (path: string) => invoke<Commit[]>("git_history", { path });
+export const gitCommitDiff = (path: string, hash: string) =>
+  invoke<Diff>("git_commit_diff", { path, hash });
+export const gitFileDiff = (path: string, file: ChangedFile) =>
+  invoke<Diff>("git_file_diff", {
+    path,
+    file: { path: file.path, from: file.from, untracked: file.change === "untracked" },
+  });
+
 export const pickFolder = (title: string) => open({ directory: true, title });
 
-/** Código de un error de Rust; cualquier otro fallo se trata como interno. */
-export function errorCode(error: unknown): ErrorCode {
+/** Error de Rust; cualquier otro fallo se trata como interno. */
+export function toError(error: unknown): AppError {
   if (typeof error === "object" && error !== null && "code" in error) {
-    return error.code as ErrorCode;
+    return error as AppError;
   }
-  return "internal";
+  return { code: "internal", detail: String(error) };
+}
+
+/** Espera un dato y guarda el resultado o el error. */
+export async function load<T>(request: Promise<T>): Promise<Loadable<T>> {
+  try {
+    return { status: "ready", value: await request };
+  } catch (e) {
+    return { status: "error", error: toError(e) };
+  }
 }

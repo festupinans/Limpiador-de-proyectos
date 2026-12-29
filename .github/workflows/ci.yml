@@ -26,7 +26,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils webkit2gtk-driver xvfb
       - run: rustup update stable --no-self-update
       - run: npm ci
       - run: npm test
@@ -40,6 +40,19 @@ jobs:
       - run: cargo test
         working-directory: src-tauri
       - run: npm run tauri build
+      - run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Probar la aplicación en Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos
+      - name: Probar la aplicación en Windows
+        if: runner.os == 'Windows'
+        run: node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: capturas-${{ runner.os }}
+          if-no-files-found: ignore
+          path: e2e-capturas
       - uses: actions/upload-artifact@v7
         with:
           name: instalador-${{ runner.os }}
