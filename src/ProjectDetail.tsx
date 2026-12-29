@@ -56,11 +56,11 @@ function Folders({ measurement, language }: Pick<Props, "measurement" | "languag
     <>
       <dl className="summary">
         <div>
-          <dt>{t.canFree}</dt>
+          <dt>{t.selectionName.auto}</dt>
           <dd>{formatSize(auto, language)}</dd>
         </div>
         <div>
-          <dt>{t.needsReview}</dt>
+          <dt>{t.selectionName.review}</dt>
           <dd>{formatSize(review, language)}</dd>
         </div>
       </dl>
