@@ -61,6 +61,7 @@ export async function openWithWebView2(application) {
     stdio: "inherit",
     env: {
       ...process.env,
+      // WebView2 ignora esta variable si se ejecuta como administrador (ver ci.yml).
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },
   });

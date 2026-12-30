@@ -1,7 +1,7 @@
 // Abre la aplicación compilada y comprueba que mide proyectos y lee git.
 // Uso: node e2e/smoke.mjs <ejecutable> [carpeta para las capturas]
 // En Linux controla la ventana con tauri-driver. En Windows se conecta
-// directamente a WebView2, porque msedgedriver no logra abrir la sesión.
+// directamente a WebView2 por su puerto de depuración.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";

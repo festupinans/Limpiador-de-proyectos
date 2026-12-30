@@ -70,6 +70,15 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: xvfb-run -a -s "-screen 0 1280x800x24" node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos
+      # La máquina de CI trabaja como administrador, y ahí WebView2 ignora las
+      # variables de entorno: solo acepta el puerto de pruebas por esta directiva.
+      # https://github.com/MicrosoftEdge/WebView2Feedback/issues/5640
+      - name: Permitir que la prueba se conecte a WebView2
+        if: runner.os == 'Windows'
+        run: |
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name 'limpiador-de-proyectos.exe' -Value '--remote-debugging-port=9222' -PropertyType String | Out-Null
       - name: Probar la aplicación en Windows
         if: runner.os == 'Windows'
         timeout-minutes: 5
