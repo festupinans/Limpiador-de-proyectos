@@ -4,7 +4,7 @@ Aplicación de escritorio para Windows y Linux que reúne tus proyectos de Unity
 
 ## Estado
 
-Las cinco etapas del plan están programadas. La aplicación permite:
+Las cinco etapas del plan están programadas, salvo las reglas de limpieza por proyecto. La aplicación permite:
 
 - Agregar proyectos, reconocer su tipo y medir cuánto espacio se puede liberar.
 - Ver la rama, los cambios sin commit, las diferencias, el historial y los commits sin subir o sin bajar.
