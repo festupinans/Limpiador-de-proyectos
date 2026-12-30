@@ -21,6 +21,9 @@ jobs:
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    env:
+      # Sin este valor la aplicación funciona igual, pero no ofrece iniciar sesión.
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -51,13 +54,21 @@ jobs:
           cargo clippy --all-targets -- -D warnings
       - run: cargo test
         working-directory: src-tauri
+      # Con un código inventado, Google responde `invalid_grant` si reconoce al
+      # cliente y su secreto, e `invalid_client` si no corresponden.
+      - name: Comprobar el cliente de Google
+        if: runner.os == 'Linux' && env.GOOGLE_CLIENT_SECRET != ''
+        run: |
+          id=$(grep -o '[0-9a-z-]*\.apps\.googleusercontent\.com' src-tauri/src/login.rs)
+          answer=$(curl -sS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$id" --data-urlencode "client_secret=$GOOGLE_CLIENT_SECRET" \
+            -d code=inventado -d grant_type=authorization_code -d redirect_uri=http://127.0.0.1:9004)
+          echo "$answer"
+          grep -q invalid_grant <<< "$answer"
       - name: Quitar instaladores de compilaciones anteriores
         shell: bash
         run: rm -rf src-tauri/target/release/bundle
-      # Sin este valor la aplicación funciona igual, pero no ofrece iniciar sesión.
       - run: npm run tauri build
-        env:
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       - uses: actions/upload-artifact@v7
         with:
           name: instalador-${{ runner.os }}

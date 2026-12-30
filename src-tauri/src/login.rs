@@ -48,7 +48,7 @@ pub struct Google {
 }
 
 /// Cliente de escritorio registrado en Google. Es un dato público.
-const CLIENT_ID: &str = "830251683195-d0oqvq9d3cj2putiplc6gc6lhgkvtmn0.apps.googleusercontent.com";
+const CLIENT_ID: &str = "830251683195-rgn67qfv5blr2bi0p8sedgcf7nl2n3pb.apps.googleusercontent.com";
 
 /// `None` si la aplicación se compiló sin `GOOGLE_CLIENT_SECRET`: entonces no
 /// se ofrece iniciar sesión, porque Google lo rechazaría.
