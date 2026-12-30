@@ -1,20 +1,9 @@
 import { useState } from "react";
-import {
-  gitFetch,
-  toError,
-  type AppError,
-  type Folder,
-  type GitStatus,
-  type Language,
-  type Loadable,
-  type Project,
-} from "./api";
-import { Changes } from "./Changes";
+import type { Folder, GitStatus, Language, Loadable, Project } from "./api";
 import { CleanPanel } from "./CleanPanel";
 import { CleanupLog } from "./CleanupLog";
-import { ErrorText } from "./ErrorText";
-import { History } from "./History";
 import { texts } from "./i18n";
+import { Repository } from "./Repository";
 
 interface Props {
   project: Project;
@@ -57,7 +46,7 @@ export function ProjectDetail(props: Props) {
               </button>
             ))}
           </nav>
-          {tab === "cleanup" ? (
+          {tab === "cleanup" && (
             <>
               <button
                 className="start"
@@ -73,125 +62,17 @@ export function ProjectDetail(props: Props) {
               />
               <CleanupLog project={project.path} measurement={measurement} language={language} />
             </>
-          ) : (
-            <Repository
-              project={project}
-              git={git}
-              language={language}
-              tab={tab}
-              onRefreshGit={onRefreshGit}
-            />
           )}
+          {/* Sigue montado en Limpieza para conservar el mensaje del commit. */}
+          <Repository
+            project={project}
+            git={git}
+            language={language}
+            tab={tab}
+            onRefresh={onRefreshGit}
+          />
         </>
       )}
     </section>
-  );
-}
-
-function Repository({
-  project,
-  git,
-  language,
-  tab,
-  onRefreshGit,
-}: Pick<Props, "project" | "git" | "language" | "onRefreshGit"> & { tab: "changes" | "history" }) {
-  const t = texts[language];
-  if (!git || git.status === "loading") return <p>{t.loading}</p>;
-  if (git.status === "error") {
-    return git.error.code === "notARepository" ? (
-      <p>
-        <strong>{t.noGitTitle}.</strong> {t.noGitHint}
-      </p>
-    ) : (
-      <p>
-        <ErrorText error={git.error} t={t} />
-      </p>
-    );
-  }
-  return (
-    <>
-      <GitBar project={project} git={git.value} language={language} onRefreshGit={onRefreshGit} />
-      {tab === "changes" ? (
-        <Changes project={project.path} git={git.value} t={t} />
-      ) : (
-        <History project={project.path} git={git.value} language={language} />
-      )}
-    </>
-  );
-}
-
-function GitBar({
-  project,
-  git,
-  language,
-  onRefreshGit,
-}: Pick<Props, "project" | "language" | "onRefreshGit"> & { git: GitStatus }) {
-  const [fetching, setFetching] = useState(false);
-  const [error, setError] = useState<AppError | null>(null);
-  const t = texts[language];
-
-  const fetchServer = async () => {
-    setFetching(true);
-    setError(null);
-    try {
-      await gitFetch(project.path);
-      await onRefreshGit();
-    } catch (e) {
-      setError(toError(e));
-    } finally {
-      setFetching(false);
-    }
-  };
-
-  // Windows y git escriben la misma ruta con barras distintas.
-  const slashes = (path: string) => path.replaceAll("\\", "/").toLowerCase();
-  const wider = slashes(git.root) !== slashes(project.path);
-
-  return (
-    <div className="git-bar">
-      <p>
-        {git.branch ? (
-          <>
-            {t.branch} <strong>{git.branch}</strong>
-          </>
-        ) : (
-          <strong>{t.detached}</strong>
-        )}
-        {git.hasRemote && (
-          <>
-            {" · "}
-            {git.ahead} {t.toPush}
-            {git.upstream && ` · ${git.behind} ${t.toPull}`}
-          </>
-        )}
-      </p>
-      {git.hasRemote && (
-        <p className="fetch">
-          <span className="muted">
-            {git.lastFetch
-              ? `${t.lastFetch} ${new Date(git.lastFetch).toLocaleString(language, {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}`
-              : t.neverFetched}
-          </span>
-          <button onClick={fetchServer} disabled={fetching}>
-            {fetching ? t.fetching : t.fetch}
-          </button>
-        </p>
-      )}
-      {!git.hasRemote && <p className="warning">{t.noRemoteHint}</p>}
-      {git.hasRemote && git.branch && !git.upstream && <p className="warning">{t.noUpstreamHint}</p>}
-      {wider && (
-        <p className="muted">
-          {t.repositoryAt} {git.root}
-        </p>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          <ErrorText error={error} t={t} />
-        </p>
-      )}
-    </div>
   );
 }

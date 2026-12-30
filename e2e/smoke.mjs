@@ -54,6 +54,10 @@ git("tienda", "add", "-A");
 git("tienda", "commit", "-q", "-m", "Agregar portada");
 write("tienda/index.html", "<h1>Tienda</h1>\n");
 write("tienda/notas.txt", "pendiente\n");
+// La aplicación usa la identidad del repositorio, y la máquina puede no tener.
+git("tienda", "config", "user.name", "Prueba");
+git("tienda", "config", "user.email", "prueba@example.com");
+git("tienda", "config", "commit.gpgsign", "false");
 // Proyectos de Unity y Unreal sin git.
 write("carreras/ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 6000.0.0f1\n");
 write("carreras/Assets/escena.unity", "x");
@@ -98,7 +102,7 @@ const shows = (text) =>
 const click = (text) =>
   until(`clic en «${text}»`, () =>
     window.script(
-      `const b = [...document.querySelectorAll("button")].find((b) => b.innerText.includes(arguments[0]));
+      `const b = [...document.querySelectorAll("button")].find((b) => !b.disabled && b.innerText.includes(arguments[0]));
        b?.click();
        return Boolean(b);`,
       text,
@@ -115,6 +119,20 @@ const check = (label) =>
       label,
     ),
   );
+/** Cambia un campo como si el usuario escribiera o eligiera en él. */
+const fill = (selector, value) =>
+  until(`escribir «${value}»`, () =>
+    window.script(
+      `const field = document.querySelector(arguments[0]);
+       if (!field || field.disabled) return false;
+       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, arguments[1]);
+       field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+       return field.value === arguments[1] || field.tagName === "SELECT";`,
+      selector,
+      value,
+    ),
+  );
+const gitText = (dir, ...args) => String(git(dir, ...args)).trim();
 const exists = (relative) => fs.existsSync(path.join(temp, relative));
 function expect(label, value) {
   if (!value) throw new Error(`No se cumplió: ${label}`);
@@ -145,6 +163,47 @@ try {
   await shot("cambios");
   await click("Consultar servidor");
   await shows("Última consulta:");
+
+  // Commit de un solo archivo, subirlo y crear una rama.
+  await window.script(`document.querySelector('[aria-label="notas.txt"]').click()`);
+  await fill('[aria-label="Título del commit"]', "Cambiar portada");
+  await shows("Hacer commit (1 archivo)");
+  await shot("commit");
+  await click("Hacer commit");
+  await shows("1 sin commit · 2 sin subir");
+  expect(
+    "el commit lleva solo el archivo elegido",
+    gitText("tienda", "show", "--format=%s", "--name-only").split(/\s*\n\s*/).join() ===
+      "Cambiar portada,index.html",
+  );
+  await click("Subir (2)");
+  await shows("Subir (0)");
+  expect(
+    "el servidor recibió el commit",
+    gitText("servidor", "log", "-1", "--format=%s", "main") === "Cambiar portada",
+  );
+  await fill(".git-bar select", "new:");
+  await fill('[aria-label="Nombre de la nueva rama"]', "ofertas");
+  await click("Crear");
+  await shows("Esta rama no se ha subido al servidor");
+  await click("Subir esta rama");
+  await shows("Subir (0)");
+  await fill(".git-bar select", "local:main");
+  await until("vuelve a main", () => gitText("tienda", "branch", "--show-current") === "main");
+
+  // Alguien más sube un commit: se consulta y se baja.
+  git(".", "clone", "-q", path.join(temp, "servidor"), "otra-copia");
+  write("otra-copia/precios.txt", "10\n");
+  git("otra-copia", "add", "-A");
+  git("otra-copia", "commit", "-q", "-m", "Agregar precios");
+  git("otra-copia", "push", "-q");
+  await click("Consultar servidor");
+  await shows("Bajar (1)");
+  await shot("bajar");
+  await click("Bajar (1)");
+  await shows("Bajar (0)");
+  expect("bajó el archivo nuevo", exists("tienda/precios.txt"));
+
   await click("Historial");
   await shows("Agregar portada");
   await click("Agregar portada");

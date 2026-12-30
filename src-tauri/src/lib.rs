@@ -1,3 +1,4 @@
+mod actions;
 mod clean;
 mod detect;
 mod git;
@@ -34,6 +35,15 @@ enum AppError {
     GitMissing,
     NotARepository,
     GitTimeout,
+    GitIdentity,
+    GitAuth(String),
+    GitNetwork(String),
+    GitRejected,
+    GitLocalChanges,
+    GitConflicts(String),
+    GitUnfinished,
+    BranchName,
+    BranchExists,
     Git(String),
     Internal(String),
 }
@@ -44,6 +54,15 @@ impl From<GitError> for AppError {
             GitError::Missing => Self::GitMissing,
             GitError::NotARepository => Self::NotARepository,
             GitError::Timeout => Self::GitTimeout,
+            GitError::Identity => Self::GitIdentity,
+            GitError::Auth(detail) => Self::GitAuth(detail),
+            GitError::Network(detail) => Self::GitNetwork(detail),
+            GitError::Rejected => Self::GitRejected,
+            GitError::LocalChanges => Self::GitLocalChanges,
+            GitError::Conflicts(files) => Self::GitConflicts(files),
+            GitError::Unfinished => Self::GitUnfinished,
+            GitError::BranchName => Self::BranchName,
+            GitError::BranchExists => Self::BranchExists,
             GitError::Failed(detail) => Self::Git(detail),
         }
     }
@@ -313,6 +332,50 @@ async fn git_commit_diff(
     on_project(store, path, move |p| Ok(git::commit_diff(&p.path, &hash)?)).await
 }
 
+#[tauri::command]
+async fn git_commit(
+    path: PathBuf,
+    message: String,
+    files: Vec<git::ChangedFileRef>,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| {
+        Ok(actions::commit(&p.path, &message, &files)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_push(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
+    on_project(store, path, |p| Ok(actions::push(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_pull(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
+    on_project(store, path, |p| Ok(actions::pull(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_branches(
+    path: PathBuf,
+    store: State<'_, AppStore>,
+) -> Result<actions::Branches, AppError> {
+    on_project(store, path, |p| Ok(actions::branches(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_switch(
+    path: PathBuf,
+    branch: String,
+    to: actions::SwitchTo,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| {
+        Ok(actions::switch(&p.path, &branch, to)?)
+    })
+    .await
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -334,7 +397,12 @@ pub fn run() {
             git_fetch,
             git_history,
             git_file_diff,
-            git_commit_diff
+            git_commit_diff,
+            git_commit,
+            git_push,
+            git_pull,
+            git_branches,
+            git_switch
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar la aplicación");

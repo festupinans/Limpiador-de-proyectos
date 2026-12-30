@@ -4,13 +4,14 @@ Aplicación de escritorio para Windows y Linux que reúne tus proyectos de Unity
 
 ## Estado
 
-Etapa 3 de 5. La aplicación ya permite:
+Etapa 4 de 5, en curso. La aplicación ya permite:
 
 - Agregar proyectos, reconocer su tipo y medir cuánto espacio se puede liberar.
 - Ver la rama, los cambios sin commit, las diferencias, el historial y los commits sin subir o sin bajar.
 - Borrar carpetas regenerables de uno o varios proyectos, a la papelera o de forma definitiva.
+- Hacer commit de los archivos elegidos, subir, bajar y cambiar o crear ramas.
 
-Todavía no hace commits ni sube cambios. Es una versión de prueba: úsala primero con copias de tus proyectos.
+Falta el inicio de sesión con Google. Es una versión de prueba: úsala primero con copias de tus proyectos.
 
 ## Qué impide borrar una carpeta
 
@@ -23,6 +24,10 @@ La aplicación comprueba cada carpeta al medirla y otra vez justo antes de borra
 - Unity o Unreal están abiertos.
 
 Si el proyecto no usa git, o la carpeta falta en `.gitignore`, aparece sin marcar para que la revises.
+
+## Acciones de git
+
+La aplicación usa el git instalado y las credenciales que ya tenga guardadas, así que sirve con GitHub, GitLab o cualquier servidor git. Nunca fuerza una subida. Si bajar cambios produce conflictos, deja el proyecto como estaba para que los resuelvas en tu editor.
 
 ## Desarrollo
 
@@ -44,6 +49,7 @@ npm run tauri build    # crea los instaladores
 | `src-tauri/src/rules.rs` | Carpetas regenerables de cada tipo |
 | `src-tauri/src/measure.rs` | Mide carpetas sin seguir enlaces |
 | `src-tauri/src/git.rs` | Lee el estado de los repositorios |
+| `src-tauri/src/actions.rs` | Commit, subir, bajar y ramas |
 | `src-tauri/src/safety.rs` | Decide si una carpeta se puede borrar |
 | `src-tauri/src/clean.rs` | Comprueba de nuevo y borra |
 | `src-tauri/src/trash.rs` | Papelera de Windows y Linux |

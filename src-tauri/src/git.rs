@@ -1,18 +1,20 @@
 //! Lee el estado de un repositorio con el programa git instalado.
 //!
-//! Todo es de solo lectura, salvo `fetch`, que únicamente actualiza lo que git
+//! Las acciones que cambian el repositorio están en `actions`. Aquí todo es de
+//! solo lectura, salvo `fetch`, que únicamente actualiza lo que git
 //! sabe del servidor y no toca los archivos ni las ramas del usuario.
 
 use serde::Serialize;
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(60);
-const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
+/// Da tiempo a iniciar sesión si git abre una ventana para hacerlo.
+const NETWORK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Una diferencia mayor se corta: la interfaz no podría mostrarla con fluidez.
 const MAX_DIFF_BYTES: usize = 400_000;
 const MAX_FILES: usize = 1000;
@@ -24,10 +26,25 @@ pub enum GitError {
     Missing,
     NotARepository,
     Timeout,
+    /// Falta el nombre o el correo con que git firma los commits.
+    Identity,
+    /// El servidor no aceptó las credenciales.
+    Auth(String),
+    Network(String),
+    /// El servidor tiene commits que faltan aquí.
+    Rejected,
+    /// La acción pisaría cambios sin commit.
+    LocalChanges,
+    /// Archivos que chocan al combinar los commits del servidor.
+    Conflicts(String),
+    /// El usuario dejó una combinación a medias.
+    Unfinished,
+    BranchName,
+    BranchExists,
     Failed(String),
 }
 
-type Result<T> = std::result::Result<T, GitError>;
+pub(crate) type Result<T> = std::result::Result<T, GitError>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +109,8 @@ fn command(dir: &Path) -> Command {
     cmd.arg("-C")
         .arg(dir)
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"])
+        // Sin correo configurado, git inventaría uno con el nombre del equipo.
+        .args(["-c", "user.useConfigOnly=true"])
         .env("LC_ALL", "C")
         // Sin esto, consultar el estado puede bloquear otro git en marcha.
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -116,10 +135,10 @@ fn command(dir: &Path) -> Command {
     cmd
 }
 
-struct Output {
-    code: Option<i32>,
-    stdout: Vec<u8>,
-    stderr: String,
+pub(crate) struct Output {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
     truncated: bool,
 }
 
@@ -131,14 +150,39 @@ fn read_limited(mut from: impl Read, limit: usize) -> (Vec<u8>, bool) {
     (kept, extra > 0)
 }
 
-fn execute(dir: &Path, args: &[&str], limit: usize, timeout: Duration) -> Result<Output> {
-    let mut child = command(dir).args(args).spawn().map_err(|e| {
+pub(crate) fn execute(
+    dir: &Path,
+    args: &[&str],
+    limit: usize,
+    timeout: Duration,
+) -> Result<Output> {
+    execute_with(dir, args, None, limit, timeout)
+}
+
+/// Igual que `execute`, con `input` como entrada estándar de git.
+pub(crate) fn execute_with(
+    dir: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    limit: usize,
+    timeout: Duration,
+) -> Result<Output> {
+    let mut cmd = command(dir);
+    if input.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    let mut child = cmd.args(args).spawn().map_err(|e| {
         if e.kind() == ErrorKind::NotFound {
             GitError::Missing
         } else {
             GitError::Failed(e.to_string())
         }
     })?;
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        let input = input.to_vec();
+        // Si git termina sin leerlo todo, su propio error explica por qué.
+        thread::spawn(move || stdin.write_all(&input));
+    }
     let stdout = child.stdout.take().expect("stdout redirigido");
     let stderr = child.stderr.take().expect("stderr redirigido");
     let stdout = thread::spawn(move || read_limited(stdout, limit));
@@ -186,7 +230,7 @@ pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<String> {
 }
 
 /// Carpeta raíz del repositorio que contiene `dir`.
-fn root(dir: &Path) -> Result<PathBuf> {
+pub(crate) fn root(dir: &Path) -> Result<PathBuf> {
     match run(dir, &["rev-parse", "--show-toplevel"]) {
         Ok(text) => Ok(PathBuf::from(text.trim_end_matches(['\r', '\n']))),
         Err(GitError::Failed(e)) if e.contains("not a git repository") => {
@@ -450,33 +494,17 @@ pub fn fetch(project: &Path) -> Result<()> {
     if out.code == Some(0) {
         Ok(())
     } else {
-        Err(GitError::Failed(out.stderr))
+        Err(crate::actions::explain(&out.stderr))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Tree, commit_all as commit, git, try_git};
+    use crate::testing::{Tree, commit_all as commit, git, try_git, with_remote};
 
     fn write(dir: &Path, name: &str, text: &str) {
         fs::write(dir.join(name), text).unwrap();
-    }
-
-    /// Un servidor local y dos copias: `a`, con un commit subido, y `b`.
-    fn with_remote() -> (Tree, PathBuf, PathBuf) {
-        let t = Tree::new();
-        t.dir("servidor");
-        git(&t.path("servidor"), &["init", "-q", "--bare", "-b", "main"]);
-        let url = t.path("servidor");
-        let (a, b) = (t.path("a"), t.path("b"));
-        git(t.root(), &["clone", "-q", url.to_str().unwrap(), "a"]);
-        git(&a, &["checkout", "-q", "-B", "main"]);
-        write(&a, "uno.txt", "uno\n");
-        commit(&a, "primero");
-        git(&a, &["push", "-q", "-u", "origin", "main"]);
-        git(t.root(), &["clone", "-q", url.to_str().unwrap(), "b"]);
-        (t, a, b)
     }
 
     fn changes(dir: &Path) -> Vec<(String, Change)> {

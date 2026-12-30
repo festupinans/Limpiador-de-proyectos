@@ -69,3 +69,25 @@ pub fn commit_all(dir: &Path, message: &str) {
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", message]);
 }
+
+/// Un servidor local y dos copias: `a`, con un commit subido, y `b`.
+pub fn with_remote() -> (Tree, PathBuf, PathBuf) {
+    let t = Tree::new();
+    t.dir("servidor");
+    git(&t.path("servidor"), &["init", "-q", "--bare", "-b", "main"]);
+    let url = t.path("servidor");
+    let (a, b) = (t.path("a"), t.path("b"));
+    clone(&t, url.to_str().unwrap(), "a");
+    git(&a, &["checkout", "-q", "-B", "main"]);
+    fs::write(a.join("uno.txt"), "uno\n").unwrap();
+    commit_all(&a, "primero");
+    git(&a, &["push", "-q", "-u", "origin", "main"]);
+    clone(&t, url.to_str().unwrap(), "b");
+    (t, a, b)
+}
+
+/// Copia sin convertir los finales de línea, como hace git en Windows.
+fn clone(t: &Tree, url: &str, name: &str) {
+    let args = ["clone", "-q", "-c", "core.autocrlf=false", url, name];
+    git(t.root(), &args);
+}

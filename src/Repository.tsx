@@ -1,0 +1,171 @@
+import { useState } from "react";
+import {
+  gitCommit,
+  gitFetch,
+  gitPull,
+  gitPush,
+  gitSwitch,
+  toError,
+  type AppError,
+  type GitStatus,
+  type Language,
+  type Loadable,
+  type Project,
+} from "./api";
+import { BranchPicker } from "./BranchPicker";
+import { Changes, type Draft } from "./Changes";
+import { ErrorText } from "./ErrorText";
+import { History } from "./History";
+import { texts } from "./i18n";
+
+export type GitAction = "fetch" | "push" | "pull" | "commit" | "switch";
+/** Ejecuta una acción y actualiza el estado. Devuelve si terminó bien. */
+export type RunGit = (action: GitAction, work: () => Promise<void>) => Promise<boolean>;
+
+interface Props {
+  project: Project;
+  git: Loadable<GitStatus> | undefined;
+  language: Language;
+  tab: "changes" | "history" | "cleanup";
+  onRefresh: () => Promise<void>;
+}
+
+const EMPTY: Draft = { title: "", description: "", chosen: {} };
+
+export function Repository({ project, git, language, tab, onRefresh }: Props) {
+  const [draft, setDraft] = useState(EMPTY);
+  const [busy, setBusy] = useState<GitAction | null>(null);
+  const [error, setError] = useState<AppError | null>(null);
+  const t = texts[language];
+
+  const run: RunGit = async (action, work) => {
+    setBusy(action);
+    setError(null);
+    try {
+      await work();
+      return true;
+    } catch (e) {
+      setError(toError(e));
+      return false;
+    } finally {
+      // También tras un fallo: git pudo avanzar en parte, como al consultar.
+      await onRefresh();
+      setBusy(null);
+    }
+  };
+
+  if (tab === "cleanup") return null;
+  if (!git || git.status === "loading") return <p>{t.loading}</p>;
+  if (git.status === "error") {
+    return git.error.code === "notARepository" ? (
+      <p>
+        <strong>{t.noGitTitle}.</strong> {t.noGitHint}
+      </p>
+    ) : (
+      <p>
+        <ErrorText error={git.error} t={t} />
+      </p>
+    );
+  }
+  return (
+    <>
+      <GitBar project={project} git={git.value} language={language} busy={busy} run={run} />
+      {error && (
+        <p className="error" role="alert">
+          <ErrorText error={error} t={t} />
+          <button onClick={() => setError(null)}>{t.close}</button>
+        </p>
+      )}
+      {tab === "changes" ? (
+        <Changes
+          project={project.path}
+          git={git.value}
+          draft={draft}
+          busy={busy}
+          t={t}
+          onDraft={setDraft}
+          onCommit={async (message, files) => {
+            const done = await run("commit", () => gitCommit(project.path, message, files));
+            if (done) setDraft(EMPTY);
+          }}
+        />
+      ) : (
+        <History project={project.path} git={git.value} language={language} />
+      )}
+    </>
+  );
+}
+
+interface BarProps {
+  project: Project;
+  git: GitStatus;
+  language: Language;
+  busy: GitAction | null;
+  run: RunGit;
+}
+
+function GitBar({ project, git, language, busy, run }: BarProps) {
+  const t = texts[language];
+  const { path } = project;
+  // Windows y git escriben la misma ruta con barras distintas.
+  const slashes = (p: string) => p.replaceAll("\\", "/").toLowerCase();
+  const wider = slashes(git.root) !== slashes(path);
+  const published = git.upstream !== null;
+
+  return (
+    <div className="git-bar">
+      <div className="actions">
+        <BranchPicker
+          project={path}
+          git={git}
+          busy={busy !== null}
+          t={t}
+          onSwitch={(branch, to) => run("switch", () => gitSwitch(path, branch, to))}
+        />
+        {git.hasRemote && (
+          <>
+            {git.branch && (
+              <>
+                <button
+                  onClick={() => run("push", () => gitPush(path))}
+                  disabled={busy !== null || !git.hasCommits || (published && git.ahead === 0)}
+                >
+                  {published ? `${t.push} (${git.ahead})` : t.publish}
+                </button>
+                {published && (
+                  <button
+                    onClick={() => run("pull", () => gitPull(path))}
+                    disabled={busy !== null || git.behind === 0}
+                  >
+                    {t.pull} ({git.behind})
+                  </button>
+                )}
+              </>
+            )}
+            <button onClick={() => run("fetch", () => gitFetch(path))} disabled={busy !== null}>
+              {t.fetch}
+            </button>
+          </>
+        )}
+        {busy && <span role="status">{t.working[busy]}</span>}
+      </div>
+      {git.hasRemote && (
+        <p className="muted">
+          {git.lastFetch
+            ? `${t.lastFetch} ${new Date(git.lastFetch).toLocaleString(language, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}`
+            : t.neverFetched}
+        </p>
+      )}
+      {!git.hasRemote && <p className="warning">{t.noRemoteHint}</p>}
+      {git.hasRemote && git.branch && !published && <p className="warning">{t.noUpstreamHint}</p>}
+      {wider && (
+        <p className="muted">
+          {t.repositoryAt} {git.root}
+        </p>
+      )}
+    </div>
+  );
+}

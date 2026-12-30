@@ -103,6 +103,14 @@ export interface GitStatus {
   lastFetch: number | null;
 }
 
+export interface Branches {
+  local: string[];
+  /** Ramas del servidor que aún no existen en el equipo, como `origin/idea`. */
+  remote: string[];
+}
+
+export type SwitchTo = "local" | "remote" | "new";
+
 export interface Commit {
   hash: string;
   author: string;
@@ -124,6 +132,15 @@ export type ErrorCode =
   | "gitMissing"
   | "notARepository"
   | "gitTimeout"
+  | "gitIdentity"
+  | "gitAuth"
+  | "gitNetwork"
+  | "gitRejected"
+  | "gitLocalChanges"
+  | "gitConflicts"
+  | "gitUnfinished"
+  | "branchName"
+  | "branchExists"
   | "git"
   | "internal";
 
@@ -154,11 +171,20 @@ export const gitFetch = (path: string) => invoke<void>("git_fetch", { path });
 export const gitHistory = (path: string) => invoke<Commit[]>("git_history", { path });
 export const gitCommitDiff = (path: string, hash: string) =>
   invoke<Diff>("git_commit_diff", { path, hash });
+const fileRef = (file: ChangedFile) => ({
+  path: file.path,
+  from: file.from,
+  untracked: file.change === "untracked",
+});
 export const gitFileDiff = (path: string, file: ChangedFile) =>
-  invoke<Diff>("git_file_diff", {
-    path,
-    file: { path: file.path, from: file.from, untracked: file.change === "untracked" },
-  });
+  invoke<Diff>("git_file_diff", { path, file: fileRef(file) });
+export const gitCommit = (path: string, message: string, files: ChangedFile[]) =>
+  invoke<void>("git_commit", { path, message, files: files.map(fileRef) });
+export const gitPush = (path: string) => invoke<void>("git_push", { path });
+export const gitPull = (path: string) => invoke<void>("git_pull", { path });
+export const gitBranches = (path: string) => invoke<Branches>("git_branches", { path });
+export const gitSwitch = (path: string, branch: string, to: SwitchTo) =>
+  invoke<void>("git_switch", { path, branch, to });
 
 export const pickFolder = (title: string) => open({ directory: true, title });
 
