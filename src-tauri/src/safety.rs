@@ -554,7 +554,7 @@ mod tests {
     fn ignores_programs_that_already_ended() {
         let t = Tree::new();
         let program = t.path("unity");
-        std::fs::copy("/usr/bin/true", &program).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/true", &program).unwrap();
         let mut child = std::process::Command::new(program).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
         let blocker = program_using(t.root(), ProjectKind::Unity);
