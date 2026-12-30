@@ -233,41 +233,77 @@ pub fn program_using(project: &Path, kind: ProjectKind) -> Option<Blocker> {
         true,
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_cwd(UpdateKind::Always),
+            .with_cwd(UpdateKind::Always)
+            .with_exe(UpdateKind::Always),
     );
     system.processes().values().find_map(|process| {
         // Linux lista también los hilos, que repiten a su proceso.
         if process.thread_kind().is_some() {
             return None;
         }
-        let name = process.name().to_string_lossy().into_owned();
-        let args: Vec<_> = process
-            .cmd()
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        uses(project, kind, &name, &args, process.cwd()).then_some(Blocker::InUse(name))
+        let running = Running {
+            name: process.name().to_string_lossy().into_owned(),
+            exe: process.exe().map(Path::to_path_buf),
+            args: process
+                .cmd()
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+            cwd: process.cwd().map(Path::to_path_buf),
+        };
+        uses(project, kind, &running).then(|| Blocker::InUse(running.label()))
     })
 }
 
-fn uses(
-    project: &Path,
-    kind: ProjectKind,
-    name: &str,
-    args: &[String],
-    cwd: Option<&Path>,
-) -> bool {
-    let name = name.to_lowercase();
-    let name = name.strip_suffix(".exe").unwrap_or(&name);
+/// Lo que se sabe de un programa abierto. `exe` falta si es de otro usuario.
+#[derive(Default)]
+struct Running {
+    name: String,
+    exe: Option<PathBuf>,
+    args: Vec<String>,
+    cwd: Option<PathBuf>,
+}
+
+impl Running {
+    fn exe_name(&self) -> Option<String> {
+        Some(self.exe.as_ref()?.file_name()?.to_string_lossy().into())
+    }
+
+    fn label(&self) -> String {
+        self.exe_name().unwrap_or_else(|| self.name.clone())
+    }
+
+    /// Prueba el nombre del proceso y el de su archivo. Los programas pueden
+    /// cambiar el primero: Node 26 aparece en Linux como `node-MainThread`.
+    fn is(&self, matches: impl Fn(&str) -> bool) -> bool {
+        [Some(self.name.clone()), self.exe_name()]
+            .into_iter()
+            .flatten()
+            .any(|name| {
+                let name = name.to_lowercase();
+                matches(name.strip_suffix(".exe").unwrap_or(&name))
+            })
+    }
+}
+
+fn uses(project: &Path, kind: ProjectKind, program: &Running) -> bool {
+    let args = &program.args;
     let mentions = args.iter().any(|a| names_path_inside(a, project));
     match kind {
         // Si el editor no dice qué proyecto abrió, se supone que es este.
         ProjectKind::Unity => {
-            name == "unity"
-                && (mentions || !args.iter().any(|a| a.eq_ignore_ascii_case("-projectpath")))
+            // La herramienta de terminal de Unity se llama igual que el editor,
+            // pero solo el editor está en una carpeta `Editor`.
+            let editor = program.exe.as_ref().is_none_or(|exe| {
+                exe.parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|dir| dir.eq_ignore_ascii_case("Editor"))
+            });
+            let names_project = || args.iter().any(|a| a.eq_ignore_ascii_case("-projectpath"));
+            program.is(|n| n == "unity") && (mentions || (editor && !names_project()))
         }
         ProjectKind::Unreal => {
-            (name.starts_with("unrealeditor") || name.starts_with("ue4editor"))
+            program.is(|n| n.starts_with("unrealeditor") || n.starts_with("ue4editor"))
                 && (mentions
                     || !args.iter().any(|a| {
                         a.to_lowercase()
@@ -276,11 +312,16 @@ fn uses(
                     }))
         }
         ProjectKind::Web => {
-            const RUNTIMES: &[&str] =
-                &["node", "bun", "deno", "php", "python", "python3", "esbuild"];
-            RUNTIMES.contains(&name)
+            const RUNTIMES: &[&str] = &["node", "nodejs", "bun", "deno", "esbuild"];
+            // `python3.13` y `php8.4` llevan la versión en el nombre.
+            let runtime =
+                |n: &str| RUNTIMES.contains(&n) || n.starts_with("python") || n.starts_with("php");
+            program.is(runtime)
                 && (mentions
-                    || cwd.is_some_and(|c| names_path_inside(&c.to_string_lossy(), project)))
+                    || program
+                        .cwd
+                        .as_ref()
+                        .is_some_and(|c| names_path_inside(&c.to_string_lossy(), project)))
         }
     }
 }
@@ -436,8 +477,13 @@ mod tests {
     fn recognizes_the_program_that_uses_the_project() {
         let project = Path::new("/proyectos/juego");
         let check = |kind, name: &str, args: &[&str], cwd: Option<&str>| {
-            let args: Vec<_> = args.iter().map(|a| a.to_string()).collect();
-            uses(project, kind, name, &args, cwd.map(Path::new))
+            let program = Running {
+                name: name.into(),
+                exe: None,
+                args: args.iter().map(|a| a.to_string()).collect(),
+                cwd: cwd.map(PathBuf::from),
+            };
+            uses(project, kind, &program)
         };
         use ProjectKind::{Unity, Unreal, Web};
         assert!(check(
@@ -472,12 +518,46 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_programs_by_their_file() {
+        let project = Path::new("/proyectos/juego");
+        let program = |name: &str, exe: &str, args: &[&str]| Running {
+            name: name.into(),
+            exe: Some(exe.into()),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            cwd: Some(project.into()),
+        };
+        // Programas que cambian el nombre de su proceso.
+        for (name, exe) in [
+            ("node-MainThread", "/usr/bin/node"),
+            ("next-server (v16)", "/usr/bin/node"),
+            ("python3.13", "/usr/bin/python3.13"),
+        ] {
+            assert!(
+                uses(project, ProjectKind::Web, &program(name, exe, &[])),
+                "{name}"
+            );
+        }
+        let unity =
+            |exe, args: &[&str]| uses(project, ProjectKind::Unity, &program("unity", exe, args));
+        assert!(unity("/opt/Unity/6000.0/Editor/Unity", &[]));
+        assert!(!unity("/home/ana/.local/bin/unity", &["unity", "mcp"]));
+        assert!(unity(
+            "/home/ana/.local/bin/unity",
+            &["build", "/proyectos/juego"]
+        ));
+    }
+
+    #[test]
     fn finds_a_real_process_working_in_the_project() {
         let t = web();
         // Este mismo proceso no es un entorno web, así que no debe contar.
         assert_eq!(program_using(t.root(), ProjectKind::Web), None);
         let Ok(mut child) = std::process::Command::new("node")
-            .args(["-e", "setTimeout(() => {}, 20000)"])
+            // Como hacen algunos servidores, cambia el nombre de su proceso.
+            .args([
+                "-e",
+                "process.title = 'servidor'; setTimeout(() => {}, 20000)",
+            ])
             .current_dir(t.root())
             .spawn()
         else {
