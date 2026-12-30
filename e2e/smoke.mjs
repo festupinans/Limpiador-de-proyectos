@@ -1,16 +1,16 @@
 // Abre la aplicación compilada y comprueba que mide proyectos y lee git.
 // Uso: node e2e/smoke.mjs <ejecutable> [carpeta para las capturas]
-// Necesita tauri-driver y, en Windows, EDGEWEBDRIVER con la carpeta de un
-// msedgedriver de la misma versión que WebView2: si no coinciden, la sesión no abre.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+// En Linux controla la ventana con tauri-driver. En Windows se conecta
+// directamente a WebView2, porque msedgedriver no logra abrir la sesión.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { openWithDriver, openWithWebView2 } from "./ventana.mjs";
 
 const windows = process.platform === "win32";
 const application = path.resolve(process.argv[2]);
 const shots = path.resolve(process.argv[3] ?? "e2e-capturas");
-const DRIVER = "http://127.0.0.1:4444";
 
 const dataRoot = windows
   ? process.env.APPDATA
@@ -69,26 +69,8 @@ fs.writeFileSync(
   }),
 );
 
-const driverArgs = windows
-  ? ["--native-driver", path.join(process.env.EDGEWEBDRIVER, "msedgedriver.exe")]
-  : [];
-const driver = spawn("tauri-driver", driverArgs, { stdio: "inherit" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-let session;
-async function call(method, route, body, timeout = 20_000) {
-  const response = await fetch(DRIVER + route, {
-    method,
-    body: body && JSON.stringify(body),
-    // Sin límite, un controlador que no responde dejaría la prueba colgada.
-    signal: AbortSignal.timeout(timeout),
-  });
-  const { value } = await response.json();
-  if (value?.error) throw new Error(`${value.error}: ${value.message}`);
-  return value;
-}
-const script = (code, ...args) =>
-  call("POST", `/session/${session}/execute/sync`, { script: code, args });
+let window;
 
 async function until(label, check) {
   let last;
@@ -104,16 +86,16 @@ async function until(label, check) {
     }
     await sleep(200);
   }
-  const text = session && (await script("return document.body.innerText").catch(String));
+  const text = await window.script("return document.body.innerText").catch(String);
   throw new Error(`No se cumplió: ${label}\n${last ?? ""}\nPantalla:\n${text}`);
 }
 const shows = (text) =>
   until(`se ve «${text}»`, () =>
-    script("return document.body.innerText.includes(arguments[0])", text),
+    window.script("return document.body.innerText.includes(arguments[0])", text),
   );
 const click = (text) =>
   until(`clic en «${text}»`, () =>
-    script(
+    window.script(
       `const b = [...document.querySelectorAll("button")].find((b) => b.innerText.includes(arguments[0]));
        b?.click();
        return Boolean(b);`,
@@ -122,19 +104,12 @@ const click = (text) =>
   );
 async function shot(name) {
   fs.mkdirSync(shots, { recursive: true });
-  const image = await call("GET", `/session/${session}/screenshot`);
+  const image = await window.screenshot();
   fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from(image, "base64"));
 }
 
 try {
-  await until("tauri-driver responde", async () => (await call("GET", "/status")) !== undefined);
-  const opened = await call(
-    "POST",
-    "/session",
-    { capabilities: { alwaysMatch: { "tauri:options": { application } } } },
-    60_000,
-  );
-  session = opened.sessionId;
+  window = await (windows ? openWithWebView2 : openWithDriver)(application);
   console.log("ok  la aplicación abre");
   await shows("2 sin commit · 1 sin subir");
   await shows("sin git");
@@ -166,13 +141,7 @@ try {
   console.error(e);
   process.exitCode = 1;
 } finally {
-  if (session) await call("DELETE", `/session/${session}`).catch(() => {});
-  if (windows) {
-    // Cierra también msedgedriver y la aplicación, que dependen de tauri-driver.
-    spawnSync("taskkill", ["/PID", String(driver.pid), "/T", "/F"]);
-  } else {
-    driver.kill();
-  }
+  await window?.close();
   fs.rmSync(dataFile, { force: true });
   fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

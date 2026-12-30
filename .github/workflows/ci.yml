@@ -33,6 +33,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils webkit2gtk-driver xvfb
       - run: rustup update stable --no-self-update
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: rust-${{ matrix.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-${{ matrix.os }}-
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -44,6 +51,9 @@ jobs:
           cargo clippy --all-targets -- -D warnings
       - run: cargo test
         working-directory: src-tauri
+      - name: Quitar instaladores de compilaciones anteriores
+        shell: bash
+        run: rm -rf src-tauri/target/release/bundle
       - run: npm run tauri build
       - uses: actions/upload-artifact@v7
         with:
@@ -55,22 +65,11 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
       # Los instaladores ya están publicados: si algo falla aquí, se pueden descargar.
       - run: cargo install tauri-driver --version 2.2.0 --locked
+        if: runner.os == 'Linux'
       - name: Probar la aplicación en Linux
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: xvfb-run -a -s "-screen 0 1280x800x24" node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos
-      - name: Descargar el controlador de la versión de WebView2
-        if: runner.os == 'Windows'
-        timeout-minutes: 3
-        run: |
-          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          $version = (Get-ItemProperty $key).pv
-          Write-Host "WebView2 $version"
-          Write-Host "Controlador incluido: $(& "$env:EDGEWEBDRIVER\msedgedriver.exe" --version)"
-          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile driver.zip
-          Expand-Archive driver.zip "$env:RUNNER_TEMP\edgedriver"
-          Remove-Item driver.zip
-          "EDGEWEBDRIVER=$env:RUNNER_TEMP\edgedriver" >> $env:GITHUB_ENV
       - name: Probar la aplicación en Windows
         if: runner.os == 'Windows'
         timeout-minutes: 5
