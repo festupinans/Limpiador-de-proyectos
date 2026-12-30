@@ -11,8 +11,9 @@ Etapas 4 y 5 en curso. La aplicación ya permite:
 - Borrar carpetas regenerables de uno o varios proyectos, a la papelera o de forma definitiva.
 - Elegir idioma (español o inglés) y tema (claro, oscuro o el del sistema).
 - Hacer commit de los archivos elegidos, subir, bajar y cambiar o crear ramas.
+- Iniciar sesión con Google, de forma opcional. Solo se guardan el nombre y el correo.
 
-Falta el inicio de sesión con Google. Es una versión de prueba: úsala primero con copias de tus proyectos.
+El inicio de sesión solo aparece en los instaladores compilados con el secreto de cliente de Google. Es una versión de prueba: úsala primero con copias de tus proyectos.
 
 ## Qué impide borrar una carpeta
 
@@ -42,6 +43,8 @@ cd src-tauri && cargo test   # pruebas de Rust
 npm run tauri build    # crea los instaladores
 ```
 
+Para ofrecer el inicio de sesión, define `GOOGLE_CLIENT_SECRET` al compilar, con el secreto del [cliente de escritorio de Google](https://developers.google.com/identity/protocols/oauth2/native-app). GitHub Actions lo toma del secreto del repositorio con ese nombre.
+
 ## Organización
 
 | Archivo | Contenido |
@@ -51,6 +54,7 @@ npm run tauri build    # crea los instaladores
 | `src-tauri/src/measure.rs` | Mide carpetas sin seguir enlaces |
 | `src-tauri/src/git.rs` | Lee el estado de los repositorios |
 | `src-tauri/src/actions.rs` | Commit, subir, bajar y ramas |
+| `src-tauri/src/login.rs` | Inicio de sesión con Google |
 | `src-tauri/src/safety.rs` | Decide si una carpeta se puede borrar |
 | `src-tauri/src/clean.rs` | Comprueba de nuevo y borra |
 | `src-tauri/src/trash.rs` | Papelera de Windows y Linux |

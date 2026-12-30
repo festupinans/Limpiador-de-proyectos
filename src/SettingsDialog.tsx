@@ -1,17 +1,22 @@
 import { useEffect, useRef } from "react";
-import type { Language, Theme } from "./api";
+import type { Account, Language, Theme } from "./api";
+import { AccountSection } from "./AccountSection";
 import type { Texts } from "./i18n";
 
 interface Props {
   language: Language;
   theme: Theme;
+  account: Account | null;
+  canLogIn: boolean;
   t: Texts;
   onLanguage: (language: Language) => void;
   onTheme: (theme: Theme) => void;
+  onAccount: (account: Account | null) => void;
   onClose: () => void;
 }
 
-export function SettingsDialog({ language, theme, t, onLanguage, onTheme, onClose }: Props) {
+export function SettingsDialog(props: Props) {
+  const { language, theme, account, canLogIn, t, onLanguage, onTheme, onAccount, onClose } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
@@ -36,6 +41,7 @@ export function SettingsDialog({ language, theme, t, onLanguage, onTheme, onClos
           ))}
         </select>
       </label>
+      {(canLogIn || account) && <AccountSection account={account} t={t} onAccount={onAccount} />}
       <footer>
         <button onClick={() => dialog.current?.close()}>{t.close}</button>
       </footer>

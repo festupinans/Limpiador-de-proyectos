@@ -261,6 +261,7 @@ try {
   await fill(".settings label:nth-of-type(2) select", "dark");
   await fill(".settings label:nth-of-type(1) select", "en");
   await shows("Settings");
+  await shot("ajustes");
   await click("Close");
   await click("tienda");
   await shows("Changes");

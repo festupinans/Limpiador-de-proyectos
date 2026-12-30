@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import type {
+  Account,
   AppError,
   Folder,
   Found,
@@ -24,6 +25,8 @@ import { SpaceBar } from "./SpaceBar";
 export function App() {
   const [language, setLanguage] = useState<Language>("es");
   const [theme, setTheme] = useState<Theme>("system");
+  const [account, setAccount] = useState<Account | null>(null);
+  const [canLogIn, setCanLogIn] = useState(false);
   const [settings, setSettings] = useState(false);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -65,6 +68,8 @@ export function App() {
       .then((state) => {
         setLanguage(state.language);
         setTheme(state.theme);
+        setAccount(state.account);
+        setCanLogIn(state.canLogIn);
         setProjects(state.projects);
       })
       .catch((e) => {
@@ -281,9 +286,12 @@ export function App() {
         <SettingsDialog
           language={language}
           theme={theme}
+          account={account}
+          canLogIn={canLogIn}
           t={t}
           onLanguage={changeLanguage}
           onTheme={changeTheme}
+          onAccount={setAccount}
           onClose={() => setSettings(false)}
         />
       )}

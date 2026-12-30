@@ -203,6 +203,9 @@ dialog footer { display: flex; justify-content: flex-end; align-items: center; g
 .settings { width: min(380px, 90vw); }
 .settings .row { align-items: center; }
 .settings h2 { margin-bottom: 12px; }
+.account { display: grid; gap: 6px; margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.account .row { align-items: center; }
+.account .path { font-size: 13px; }
 .row { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
 fieldset { border: 0; margin: 0; padding: 0; }
 summary { cursor: pointer; }

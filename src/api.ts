@@ -24,9 +24,17 @@ export interface Project {
   exists: boolean;
 }
 
+export interface Account {
+  id: string;
+  name: string | null;
+  email: string;
+}
+
 export interface AppState {
   language: Language;
   theme: Theme;
+  account: Account | null;
+  canLogIn: boolean;
   projects: Project[];
 }
 
@@ -144,6 +152,9 @@ export type ErrorCode =
   | "branchName"
   | "branchExists"
   | "git"
+  | "loginCancelled"
+  | "loginTimeout"
+  | "login"
   | "internal";
 
 export interface AppError {
@@ -163,6 +174,9 @@ export const addProjects = (paths: string[]) => invoke<AppState>("add_projects",
 export const removeProject = (path: string) => invoke<AppState>("remove_project", { path });
 export const setLanguage = (language: Language) => invoke<void>("set_language", { language });
 export const setTheme = (theme: Theme) => invoke<void>("set_theme", { theme });
+export const logIn = () => invoke<Account>("log_in");
+export const cancelLogIn = () => invoke<void>("cancel_log_in");
+export const logOut = () => invoke<void>("log_out");
 export const discoverProjects = (root: string) => invoke<Found[]>("discover_projects", { root });
 export const measureProject = (path: string) => invoke<Folder[]>("measure_project", { path });
 

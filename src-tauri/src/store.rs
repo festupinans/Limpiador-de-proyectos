@@ -1,6 +1,7 @@
 //! Guarda la lista de proyectos y los ajustes en un archivo local.
 
 use crate::detect::ProjectKind;
+use crate::login::Account;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -49,6 +50,8 @@ const MAX_LOG: usize = 1000;
 pub struct Data {
     pub language: Language,
     pub theme: Theme,
+    /// Quien inició sesión con Google, si alguien lo hizo.
+    pub account: Option<Account>,
     pub projects: Vec<Project>,
     /// De la más antigua a la más reciente.
     pub log: Vec<LogEntry>,

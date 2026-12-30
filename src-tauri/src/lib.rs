@@ -2,6 +2,7 @@ mod actions;
 mod clean;
 mod detect;
 mod git;
+mod login;
 mod measure;
 mod rules;
 mod safety;
@@ -12,17 +13,24 @@ mod trash;
 
 use detect::Found;
 use git::GitError;
+use login::{Account, LoginError};
 use measure::Size;
 use rules::{Recovery, Selection};
 use safety::{Blocker, Warning};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use store::{Language, LogEntry, Project, Store, Theme};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 type AppStore = Mutex<Store>;
+
+/// Número del último intento de iniciar sesión. Al cambiar, el anterior termina.
+#[derive(Default)]
+struct LoginAttempt(AtomicU32);
 
 /// Errores que la interfaz traduce al idioma elegido.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -45,7 +53,20 @@ enum AppError {
     BranchName,
     BranchExists,
     Git(String),
+    LoginCancelled,
+    LoginTimeout,
+    Login(String),
     Internal(String),
+}
+
+impl From<LoginError> for AppError {
+    fn from(error: LoginError) -> Self {
+        match error {
+            LoginError::Cancelled => Self::LoginCancelled,
+            LoginError::Timeout => Self::LoginTimeout,
+            LoginError::Failed(detail) => Self::Login(detail),
+        }
+    }
 }
 
 impl From<GitError> for AppError {
@@ -77,9 +98,13 @@ struct ProjectView {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AppState {
     language: Language,
     theme: Theme,
+    account: Option<Account>,
+    /// Falso si esta compilación no tiene los datos de Google.
+    can_log_in: bool,
     projects: Vec<ProjectView>,
 }
 
@@ -104,6 +129,8 @@ fn view(store: &Store) -> AppState {
     AppState {
         language: store.data.language,
         theme: store.data.theme,
+        account: store.data.account.clone(),
+        can_log_in: login::google().is_some(),
         projects: store
             .data
             .projects
@@ -226,6 +253,44 @@ fn set_theme(theme: Theme, app: AppHandle, store: State<AppStore>) -> Result<(),
     save(&mut lock(&store), |data| data.theme = theme)?;
     apply_theme(&app, theme);
     Ok(())
+}
+
+/// Abre el navegador y espera a que la persona inicie sesión con Google.
+#[tauri::command]
+async fn log_in(app: AppHandle) -> Result<Account, AppError> {
+    blocking(move || {
+        let google = login::google().ok_or(AppError::Login("GOOGLE_CLIENT_SECRET".into()))?;
+        let attempt = &app.state::<LoginAttempt>().0;
+        let number = attempt.fetch_add(1, Ordering::SeqCst) + 1;
+        let account = login::login(
+            &google,
+            |url| {
+                let opened = app.opener().open_url(url, None::<&str>);
+                opened.map_err(|e| e.to_string())
+            },
+            || attempt.load(Ordering::SeqCst) != number,
+        )?;
+        let store = app.state::<AppStore>();
+        save(&mut lock(&store), |data| {
+            data.account = Some(account.clone())
+        })?;
+        // La persona está en el navegador: la aplicación vuelve a primer plano.
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_focus();
+        }
+        Ok(account)
+    })
+    .await
+}
+
+#[tauri::command(async)]
+fn cancel_log_in(attempt: State<LoginAttempt>) {
+    attempt.0.fetch_add(1, Ordering::SeqCst);
+}
+
+#[tauri::command(async)]
+fn log_out(store: State<AppStore>) -> Result<(), AppError> {
+    save(&mut lock(&store), |data| data.account = None)
 }
 
 #[tauri::command]
@@ -397,6 +462,8 @@ async fn git_switch(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(LoginAttempt::default())
         .setup(|app| {
             let file = app.path().app_data_dir()?.join("projects.json");
             let store = Store::open(file)?;
@@ -410,6 +477,9 @@ pub fn run() {
             remove_project,
             set_language,
             set_theme,
+            log_in,
+            cancel_log_in,
+            log_out,
             discover_projects,
             measure_project,
             clean_folders,
