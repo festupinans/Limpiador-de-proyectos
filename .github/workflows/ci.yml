@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
@@ -16,6 +20,7 @@ jobs:
         # Ubuntu 22.04 para que el instalador funcione en sistemas algo antiguos.
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -40,19 +45,6 @@ jobs:
       - run: cargo test
         working-directory: src-tauri
       - run: npm run tauri build
-      - run: cargo install tauri-driver --version 2.2.0 --locked
-      - name: Probar la aplicación en Linux
-        if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos
-      - name: Probar la aplicación en Windows
-        if: runner.os == 'Windows'
-        run: node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos.exe
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: capturas-${{ runner.os }}
-          if-no-files-found: ignore
-          path: e2e-capturas
       - uses: actions/upload-artifact@v7
         with:
           name: instalador-${{ runner.os }}
@@ -61,3 +53,31 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
+      # Los instaladores ya están publicados: si algo falla aquí, se pueden descargar.
+      - run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Probar la aplicación en Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: xvfb-run -a -s "-screen 0 1280x800x24" node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos
+      - name: Descargar el controlador de la versión de WebView2
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = (Get-ItemProperty $key).pv
+          Write-Host "WebView2 $version"
+          Write-Host "Controlador incluido: $(& "$env:EDGEWEBDRIVER\msedgedriver.exe" --version)"
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile driver.zip
+          Expand-Archive driver.zip "$env:RUNNER_TEMP\edgedriver"
+          Remove-Item driver.zip
+          "EDGEWEBDRIVER=$env:RUNNER_TEMP\edgedriver" >> $env:GITHUB_ENV
+      - name: Probar la aplicación en Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: node e2e/smoke.mjs src-tauri/target/release/limpiador-de-proyectos.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: capturas-${{ runner.os }}
+          if-no-files-found: ignore
+          path: e2e-capturas

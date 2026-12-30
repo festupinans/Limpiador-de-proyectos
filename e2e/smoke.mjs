@@ -1,7 +1,8 @@
 // Abre la aplicación compilada y comprueba que mide proyectos y lee git.
 // Uso: node e2e/smoke.mjs <ejecutable> [carpeta para las capturas]
-// Necesita tauri-driver y, en Windows, EDGEWEBDRIVER con la carpeta de msedgedriver.
-import { execFileSync, spawn } from "node:child_process";
+// Necesita tauri-driver y, en Windows, EDGEWEBDRIVER con la carpeta de un
+// msedgedriver de la misma versión que WebView2: si no coinciden, la sesión no abre.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,8 +76,13 @@ const driver = spawn("tauri-driver", driverArgs, { stdio: "inherit" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let session;
-async function call(method, route, body) {
-  const response = await fetch(DRIVER + route, { method, body: body && JSON.stringify(body) });
+async function call(method, route, body, timeout = 20_000) {
+  const response = await fetch(DRIVER + route, {
+    method,
+    body: body && JSON.stringify(body),
+    // Sin límite, un controlador que no responde dejaría la prueba colgada.
+    signal: AbortSignal.timeout(timeout),
+  });
   const { value } = await response.json();
   if (value?.error) throw new Error(`${value.error}: ${value.message}`);
   return value;
@@ -86,7 +92,8 @@ const script = (code, ...args) =>
 
 async function until(label, check) {
   let last;
-  for (let i = 0; i < 100; i++) {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
     try {
       if (await check()) {
         console.log(`ok  ${label}`);
@@ -120,13 +127,15 @@ async function shot(name) {
 }
 
 try {
-  await until("la aplicación abre", async () => {
-    const value = await call("POST", "/session", {
-      capabilities: { alwaysMatch: { "tauri:options": { application } } },
-    });
-    session = value.sessionId;
-    return true;
-  });
+  await until("tauri-driver responde", async () => (await call("GET", "/status")) !== undefined);
+  const opened = await call(
+    "POST",
+    "/session",
+    { capabilities: { alwaysMatch: { "tauri:options": { application } } } },
+    60_000,
+  );
+  session = opened.sessionId;
+  console.log("ok  la aplicación abre");
   await shows("2 sin commit · 1 sin subir");
   await shows("sin git");
   await click("tienda");
@@ -158,7 +167,13 @@ try {
   process.exitCode = 1;
 } finally {
   if (session) await call("DELETE", `/session/${session}`).catch(() => {});
-  driver.kill();
+  if (windows) {
+    // Cierra también msedgedriver y la aplicación, que dependen de tauri-driver.
+    spawnSync("taskkill", ["/PID", String(driver.pid), "/T", "/F"]);
+  } else {
+    driver.kill();
+  }
   fs.rmSync(dataFile, { force: true });
   fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
+process.exit();
