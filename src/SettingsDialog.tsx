@@ -6,17 +6,20 @@ import type { Texts } from "./i18n";
 interface Props {
   language: Language;
   theme: Theme;
+  permanent: boolean;
   account: Account | null;
   canLogIn: boolean;
   t: Texts;
   onLanguage: (language: Language) => void;
   onTheme: (theme: Theme) => void;
+  onPermanent: (permanent: boolean) => void;
   onAccount: (account: Account | null) => void;
   onClose: () => void;
 }
 
 export function SettingsDialog(props: Props) {
-  const { language, theme, account, canLogIn, t, onLanguage, onTheme, onAccount, onClose } = props;
+  const { language, theme, permanent, account, canLogIn, t } = props;
+  const { onLanguage, onTheme, onPermanent, onAccount, onClose } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
@@ -39,6 +42,16 @@ export function SettingsDialog(props: Props) {
               {t.themeName[name]}
             </option>
           ))}
+        </select>
+      </label>
+      <label className="row">
+        {t.whenCleaning}
+        <select
+          value={permanent ? "delete" : "trash"}
+          onChange={(e) => onPermanent(e.target.value === "delete")}
+        >
+          <option value="trash">{t.toTrash}</option>
+          <option value="delete">{t.permanently}</option>
         </select>
       </label>
       {(canLogIn || account) && <AccountSection account={account} t={t} onAccount={onAccount} />}

@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
-use store::{Language, LogEntry, Project, Store, Theme};
+use store::{Language, LogEntry, Project, Rule, Sort, Store, Theme};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -52,6 +52,7 @@ enum AppError {
     GitUnfinished,
     BranchName,
     BranchExists,
+    Trash(String),
     Git(String),
     LoginCancelled,
     LoginTimeout,
@@ -84,6 +85,7 @@ impl From<GitError> for AppError {
             GitError::Unfinished => Self::GitUnfinished,
             GitError::BranchName => Self::BranchName,
             GitError::BranchExists => Self::BranchExists,
+            GitError::Trash(detail) => Self::Trash(detail),
             GitError::Failed(detail) => Self::Git(detail),
         }
     }
@@ -102,6 +104,8 @@ struct ProjectView {
 struct AppState {
     language: Language,
     theme: Theme,
+    sort: Sort,
+    permanent: bool,
     account: Option<Account>,
     /// Falso si esta compilación no tiene los datos de Google.
     can_log_in: bool,
@@ -116,6 +120,7 @@ struct Folder {
     recovery: Recovery,
     blocker: Option<Blocker>,
     warnings: Vec<Warning>,
+    rule: Option<Rule>,
     #[serde(flatten)]
     size: Size,
 }
@@ -129,6 +134,8 @@ fn view(store: &Store) -> AppState {
     AppState {
         language: store.data.language,
         theme: store.data.theme,
+        sort: store.data.sort,
+        permanent: store.data.permanent,
         account: store.data.account.clone(),
         can_log_in: login::google().is_some(),
         projects: store
@@ -166,7 +173,12 @@ fn read_project(path: &Path) -> Result<Project, AppError> {
         Some(name) => name.to_string_lossy().into_owned(),
         None => path.display().to_string(),
     };
-    Ok(Project { path, name, kind })
+    Ok(Project {
+        path,
+        name,
+        kind,
+        rules: Default::default(),
+    })
 }
 
 fn measure_folders(project: &Project) -> Vec<Folder> {
@@ -175,11 +187,8 @@ fn measure_folders(project: &Project) -> Vec<Folder> {
         .map(|c| {
             let report = safety::inspect(&project.path, &c);
             Folder {
-                relative: c
-                    .path
-                    .strip_prefix(&project.path)
-                    .unwrap_or(&c.path)
-                    .to_path_buf(),
+                relative: project.relative(&c.path),
+                rule: project.rule(&c.path),
                 size: measure::measure(&c.path),
                 selection: report.selection(c.selection),
                 blocker: report.blocker,
@@ -255,6 +264,39 @@ fn set_theme(theme: Theme, app: AppHandle, store: State<AppStore>) -> Result<(),
     Ok(())
 }
 
+#[tauri::command(async)]
+fn set_sort(sort: Sort, store: State<AppStore>) -> Result<(), AppError> {
+    save(&mut lock(&store), |data| data.sort = sort)
+}
+
+#[tauri::command(async)]
+fn set_permanent(permanent: bool, store: State<AppStore>) -> Result<(), AppError> {
+    save(&mut lock(&store), |data| data.permanent = permanent)
+}
+
+/// Guarda qué hacer siempre con una carpeta. Sin `rule`, decide la aplicación.
+#[tauri::command(async)]
+fn set_rule(
+    path: PathBuf,
+    folder: PathBuf,
+    rule: Option<Rule>,
+    store: State<AppStore>,
+) -> Result<(), AppError> {
+    let mut store = lock(&store);
+    if !store.data.projects.iter().any(|p| p.path == path) {
+        return Err(AppError::UnknownProject);
+    }
+    save(&mut store, |data| {
+        for project in data.projects.iter_mut().filter(|p| p.path == path) {
+            let key = store::rule_key(&folder);
+            match rule {
+                Some(rule) => project.rules.insert(key, rule),
+                None => project.rules.remove(&key),
+            };
+        }
+    })
+}
+
 /// Abre el navegador y espera a que la persona inicie sesión con Google.
 #[tauri::command]
 async fn log_in(app: AppHandle) -> Result<Account, AppError> {
@@ -327,6 +369,19 @@ async fn measure_project(
     store: State<'_, AppStore>,
 ) -> Result<Vec<Folder>, AppError> {
     on_project(store, path, |p| Ok(measure_folders(p))).await
+}
+
+/// Cuándo se cambió un archivo propio del proyecto por última vez.
+#[tauri::command]
+async fn last_activity(path: PathBuf, store: State<'_, AppStore>) -> Result<Option<u64>, AppError> {
+    on_project(store, path, |p| {
+        let regenerable = rules::candidates(&p.path, p.kind);
+        let skip: Vec<_> = regenerable.into_iter().map(|c| c.path).collect();
+        Ok(measure::last_change(&p.path, &skip)
+            .and_then(|t| t.min(SystemTime::now()).duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64))
+    })
+    .await
 }
 
 /// Borra carpetas de un proyecto y registra cada una.
@@ -428,6 +483,19 @@ async fn git_commit(
     .await
 }
 
+/// Devuelve archivos al último commit. Su contenido actual va a la papelera.
+#[tauri::command]
+async fn git_discard(
+    path: PathBuf,
+    files: Vec<String>,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| {
+        Ok(actions::discard(&p.path, &files, trash::trash)?)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn git_push(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
     on_project(store, path, |p| Ok(actions::push(&p.path)?)).await
@@ -477,6 +545,10 @@ pub fn run() {
             remove_project,
             set_language,
             set_theme,
+            set_sort,
+            set_permanent,
+            set_rule,
+            last_activity,
             log_in,
             cancel_log_in,
             log_out,
@@ -490,6 +562,7 @@ pub fn run() {
             git_file_diff,
             git_commit_diff,
             git_commit,
+            git_discard,
             git_push,
             git_pull,
             git_branches,

@@ -25,6 +25,8 @@ pub enum Blocker {
     Unreadable(String),
     /// Ya no es una carpeta regenerable de este proyecto.
     NotRegenerable,
+    /// El usuario pidió no borrarla nunca.
+    Ignored,
     /// Un programa está usando el proyecto.
     InUse(String),
     /// No se pudo consultar qué programas están abiertos.

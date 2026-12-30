@@ -41,6 +41,8 @@ pub enum GitError {
     Unfinished,
     BranchName,
     BranchExists,
+    /// La papelera no pudo guardar la copia de un archivo.
+    Trash(String),
     Failed(String),
 }
 

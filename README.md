@@ -4,13 +4,16 @@ Aplicación de escritorio para Windows y Linux que reúne tus proyectos de Unity
 
 ## Estado
 
-Las cinco etapas del plan están programadas, salvo las reglas de limpieza por proyecto. La aplicación permite:
+Las cinco etapas del plan están programadas. La aplicación permite:
 
 - Agregar proyectos, reconocer su tipo y medir cuánto espacio se puede liberar.
 - Ver la rama, los cambios sin commit, las diferencias, el historial y los commits sin subir o sin bajar.
 - Borrar carpetas regenerables de uno o varios proyectos, a la papelera o de forma definitiva.
+- Elegir por proyecto qué carpetas se marcan o se ignoran siempre.
+- Filtrar los proyectos y ordenarlos por nombre, espacio o última actividad.
 - Elegir idioma (español o inglés) y tema (claro, oscuro o el del sistema).
 - Hacer commit de los archivos elegidos, subir, bajar y cambiar o crear ramas.
+- Descartar los cambios de un archivo, con una copia en la papelera.
 - Iniciar sesión con Google, de forma opcional. Solo se guardan el nombre y el correo.
 
 El inicio de sesión solo aparece en los instaladores compilados con el secreto de cliente de Google.
@@ -58,7 +61,7 @@ Para ofrecer el inicio de sesión, define `GOOGLE_CLIENT_SECRET` al compilar, co
 | `src-tauri/src/rules.rs` | Carpetas regenerables de cada tipo |
 | `src-tauri/src/measure.rs` | Mide carpetas sin seguir enlaces |
 | `src-tauri/src/git.rs` | Lee el estado de los repositorios |
-| `src-tauri/src/actions.rs` | Commit, subir, bajar y ramas |
+| `src-tauri/src/actions.rs` | Commit, descartar, subir, bajar y ramas |
 | `src-tauri/src/login.rs` | Inicio de sesión con Google |
 | `src-tauri/src/safety.rs` | Decide si una carpeta se puede borrar |
 | `src-tauri/src/clean.rs` | Comprueba de nuevo y borra |

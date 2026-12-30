@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Change } from "./api";
-import { isNestedRepository, maybeSecret } from "./commitFiles";
+import { groupMeta, isNestedRepository, maybeSecret } from "./commitFiles";
 
 const file = (path: string, change: Change = "untracked") => ({ path, from: null, change });
 
@@ -18,4 +18,20 @@ test("reconoce archivos nuevos que suelen guardar claves", () => {
 test("reconoce un repositorio dentro de otro", () => {
   expect(isNestedRepository(file("plugins/otro/"))).toBe(true);
   expect(isNestedRepository(file("plugins/otro.ts"))).toBe(false);
+});
+
+test("junta cada archivo de Unity con su .meta", () => {
+  const files = [
+    file("Assets/Jugador.cs", "modified"),
+    file("Assets/Jugador.cs.meta"),
+    file("Assets/Nueva.meta"),
+    file("Assets/a.png", "conflicted"),
+    file("Assets/a.png.meta", "modified"),
+  ];
+  expect(groupMeta(files).map((g) => g.map((x) => x.path))).toEqual([
+    ["Assets/Jugador.cs", "Assets/Jugador.cs.meta"],
+    ["Assets/Nueva.meta"],
+    ["Assets/a.png"],
+    ["Assets/a.png.meta"],
+  ]);
 });

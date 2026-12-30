@@ -3,6 +3,7 @@
 use crate::detect::ProjectKind;
 use crate::login::Account;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,11 +25,52 @@ pub enum Theme {
     Dark,
 }
 
+/// Orden de la lista de proyectos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sort {
+    #[default]
+    Name,
+    Size,
+    Activity,
+}
+
+/// Lo que el usuario decidió para una carpeta de un proyecto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rule {
+    /// Aparece marcada, aunque normalmente pida revisión.
+    Always,
+    /// No se borra ni cuenta como espacio que se puede liberar.
+    Never,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub path: PathBuf,
     pub name: String,
     pub kind: ProjectKind,
+    /// Por ruta relativa, siempre con `/`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rules: BTreeMap<String, Rule>,
+}
+
+impl Project {
+    pub fn relative(&self, folder: &Path) -> PathBuf {
+        folder
+            .strip_prefix(&self.path)
+            .unwrap_or(folder)
+            .to_path_buf()
+    }
+
+    pub fn rule(&self, folder: &Path) -> Option<Rule> {
+        self.rules.get(&rule_key(&self.relative(folder))).copied()
+    }
+}
+
+pub fn rule_key(relative: &Path) -> String {
+    let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
 }
 
 /// Una carpeta que la aplicación borró.
@@ -50,6 +92,9 @@ const MAX_LOG: usize = 1000;
 pub struct Data {
     pub language: Language,
     pub theme: Theme,
+    pub sort: Sort,
+    /// Opción inicial al limpiar: borrar en vez de usar la papelera.
+    pub permanent: bool,
     /// Quien inició sesión con Google, si alguien lo hizo.
     pub account: Option<Account>,
     pub projects: Vec<Project>,
@@ -120,6 +165,7 @@ mod tests {
             path: t.path("web"),
             name: "web".into(),
             kind: ProjectKind::Web,
+            rules: BTreeMap::from([("apps/web/dist".into(), Rule::Never)]),
         };
         let mut store = Store::open(file.clone()).unwrap();
         store

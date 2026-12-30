@@ -26,15 +26,17 @@ interface Result {
 
 interface Props {
   request: CleanRequest[];
+  /** Opción elegida en Ajustes. */
+  startPermanent: boolean;
   language: Language;
   onCleaned: (path: string) => void;
   onClose: () => void;
 }
 
 /** Confirma la lista final, borra y muestra qué pasó con cada carpeta. */
-export function CleanDialog({ request, language, onCleaned, onClose }: Props) {
+export function CleanDialog({ request, startPermanent, language, onCleaned, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [permanent, setPermanent] = useState(false);
+  const [permanent, setPermanent] = useState(startPermanent);
   const [current, setCurrent] = useState<string | null>(null);
   const [results, setResults] = useState<Result[] | null>(null);
   const t = texts[language];

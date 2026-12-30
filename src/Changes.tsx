@@ -1,7 +1,8 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { gitFileDiff, type ChangedFile, type GitStatus } from "./api";
-import { isNestedRepository, maybeSecret } from "./commitFiles";
+import { groupMeta, isNestedRepository, maybeSecret } from "./commitFiles";
 import { DiffView } from "./DiffView";
+import { DiscardDialog } from "./DiscardDialog";
 import { FileName } from "./FileName";
 import type { Texts } from "./i18n";
 import type { GitAction } from "./Repository";
@@ -22,20 +23,22 @@ interface Props {
   t: Texts;
   onDraft: (draft: Draft) => void;
   onCommit: (message: string, files: ChangedFile[]) => void;
+  onDiscard: (files: ChangedFile[]) => void;
 }
 
-export function Changes({ project, git, draft, busy, t, onDraft, onCommit }: Props) {
+export function Changes(props: Props) {
+  const { project, git, draft, busy, t, onDraft, onCommit, onDiscard } = props;
   const [selected, setSelected] = useState<string | null>(null);
-  const file = git.files.find((f) => f.path === selected);
-
-  // Depende de `git` para volver a leer la diferencia cuando el estado se actualiza.
-  const request = useCallback(() => gitFileDiff(project, file!), [project, file, git]);
+  const [discarding, setDiscarding] = useState<ChangedFile[] | null>(null);
+  const groups = groupMeta(git.files);
+  const shown = groups.find(([f]) => f!.path === selected);
 
   if (git.files.length === 0) return <p>{t.noChanges}</p>;
 
-  const isChosen = (f: ChangedFile) =>
-    !isNestedRepository(f) && (draft.chosen[f.path] ?? !maybeSecret(f));
-  const chosen = git.files.filter(isChosen);
+  // Un grupo se marca entero: manda la elección de su primer archivo.
+  const isChosen = (group: ChangedFile[]) =>
+    !isNestedRepository(group[0]!) && (draft.chosen[group[0]!.path] ?? !maybeSecret(group[0]!));
+  const chosen = groups.filter(isChosen).flat();
   const conflicted = git.files.some((f) => f.change === "conflicted");
   const hidden = git.fileCount - git.files.length;
   const allChosen = chosen.length === git.files.filter((f) => !isNestedRepository(f)).length;
@@ -60,29 +63,38 @@ export function Changes({ project, git, draft, busy, t, onDraft, onCommit }: Pro
           {t.allFiles}
         </label>
         <ul>
-          {git.files.map((f) => (
-            <li key={f.path} className="file">
-              <input
-                type="checkbox"
-                aria-label={f.path}
-                checked={isChosen(f)}
-                disabled={isNestedRepository(f)}
-                onChange={() =>
-                  onDraft({ ...draft, chosen: { ...draft.chosen, [f.path]: !isChosen(f) } })
-                }
-              />
-              <button
-                className="item"
-                aria-current={f.path === selected}
-                title={f.path}
-                onClick={() => setSelected(f.path)}
-              >
-                <FileName file={f} git={git} project={project} t={t} />
-                {maybeSecret(f) && <span className="note">{t.secretHint}</span>}
-                {isNestedRepository(f) && <span className="note">{t.nestedHint}</span>}
-              </button>
-            </li>
-          ))}
+          {groups.map((group) => {
+            const [f, meta] = group as [ChangedFile, ChangedFile?];
+            return (
+              <li key={f.path} className="file">
+                <input
+                  type="checkbox"
+                  aria-label={f.path}
+                  checked={isChosen(group)}
+                  disabled={isNestedRepository(f)}
+                  onChange={() =>
+                    onDraft({
+                      ...draft,
+                      chosen: {
+                        ...draft.chosen,
+                        ...Object.fromEntries(group.map((g) => [g.path, !isChosen(group)])),
+                      },
+                    })
+                  }
+                />
+                <button
+                  className="item"
+                  aria-current={f.path === selected}
+                  title={f.path}
+                  onClick={() => setSelected(f.path)}
+                >
+                  <FileName file={f} withMeta={meta !== undefined} git={git} project={project} t={t} />
+                  {maybeSecret(f) && <span className="note">{t.secretHint}</span>}
+                  {isNestedRepository(f) && <span className="note">{t.nestedHint}</span>}
+                </button>
+              </li>
+            );
+          })}
           {hidden > 0 && (
             <li className="warning">
               {hidden} {t.moreFiles}. {t.hiddenNotIncluded}
@@ -112,8 +124,46 @@ export function Changes({ project, git, draft, busy, t, onDraft, onCommit }: Pro
         </form>
       </div>
       <div className="content">
-        {file ? <DiffView request={request} t={t} /> : <p>{t.chooseFile}</p>}
+        {shown ? (
+          <>
+            {shown[0]!.change !== "conflicted" && !isNestedRepository(shown[0]!) && (
+              <button
+                className="quiet discard"
+                disabled={busy !== null}
+                onClick={() => setDiscarding(shown)}
+              >
+                {t.discard}
+              </button>
+            )}
+            {shown.map((f) => (
+              <FileDiff key={f.path} project={project} file={f} git={git} t={t} />
+            ))}
+          </>
+        ) : (
+          <p>{t.chooseFile}</p>
+        )}
       </div>
+      {discarding && (
+        <DiscardDialog
+          files={discarding}
+          t={t}
+          onConfirm={() => onDiscard(discarding)}
+          onClose={() => setDiscarding(null)}
+        />
+      )}
     </div>
   );
+}
+
+interface FileDiffProps {
+  project: string;
+  file: ChangedFile;
+  git: GitStatus;
+  t: Texts;
+}
+
+function FileDiff({ project, file, git, t }: FileDiffProps) {
+  // Depende de `git` para volver a leer la diferencia cuando el estado se actualiza.
+  const request = useCallback(() => gitFileDiff(project, file), [project, file, git]);
+  return <DiffView request={request} t={t} />;
 }

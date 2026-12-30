@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Folder, GitStatus, Language, Loadable, Project } from "./api";
+import type { Folder, GitStatus, Language, Loadable, Project, Rule } from "./api";
 import { CleanPanel } from "./CleanPanel";
 import { CleanupLog } from "./CleanupLog";
 import { Icon } from "./Icon";
@@ -11,7 +11,9 @@ interface Props {
   git: Loadable<GitStatus> | undefined;
   measurement: Loadable<Folder[]> | undefined;
   language: Language;
+  permanent: boolean;
   onMeasure: () => void;
+  onRule: (project: string, folder: Folder, rule: Rule | null) => void;
   onCleaned: (path: string) => void;
   onRefreshGit: () => Promise<void>;
   onRemove: () => void;
@@ -20,7 +22,8 @@ interface Props {
 const TABS = ["changes", "history", "cleanup"] as const;
 
 export function ProjectDetail(props: Props) {
-  const { project, git, measurement, language, onMeasure, onCleaned, onRefreshGit, onRemove } = props;
+  const { project, git, measurement, language, permanent } = props;
+  const { onMeasure, onRule, onCleaned, onRefreshGit, onRemove } = props;
   const [tab, setTab] = useState<(typeof TABS)[number]>("changes");
   const t = texts[language];
   return (
@@ -63,6 +66,8 @@ export function ProjectDetail(props: Props) {
               <CleanPanel
                 items={[{ project, measurement }]}
                 language={language}
+                permanent={permanent}
+                onRule={onRule}
                 onCleaned={onCleaned}
               />
               <CleanupLog project={project.path} measurement={measurement} language={language} />

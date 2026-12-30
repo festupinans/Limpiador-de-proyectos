@@ -14,11 +14,14 @@ export function formatSize(bytes: number, language: Language): string {
   return `${value.toLocaleString(language, { maximumFractionDigits: digits })} ${UNITS[unit]}`;
 }
 
+/** Se puede borrar: nada la bloquea y el usuario no pidió ignorarla. */
+export const isCleanable = (folder: Folder) => !folder.blocker && folder.rule !== "never";
+
 /**
  * Suma lo que se puede borrar. Cuenta cada ruta una vez, porque dos proyectos
  * de la lista pueden compartir una carpeta.
  */
 export function sum(folders: Folder[]): number {
-  const unique = new Map(folders.filter((f) => !f.blocker).map((f) => [f.path, f.bytes]));
+  const unique = new Map(folders.filter(isCleanable).map((f) => [f.path, f.bytes]));
   return [...unique.values()].reduce((total, bytes) => total + bytes, 0);
 }

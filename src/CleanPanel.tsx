@@ -1,10 +1,10 @@
 import { useState } from "react";
-import type { Folder, Language, Loadable, Project } from "./api";
+import type { Folder, Language, Loadable, Project, Rule } from "./api";
 import { CleanDialog, type CleanRequest } from "./CleanDialog";
 import { ErrorText } from "./ErrorText";
 import { Icon } from "./Icon";
 import { texts } from "./i18n";
-import { formatSize, sum } from "./size";
+import { formatSize, isCleanable, sum } from "./size";
 
 export interface CleanItem {
   project: Project;
@@ -16,17 +16,21 @@ interface Props {
   language: Language;
   /** Muestra el nombre de cada proyecto; sobra cuando solo hay uno. */
   showNames?: boolean;
+  permanent: boolean;
+  onRule: (project: string, folder: Folder, rule: Rule | null) => void;
   onCleaned: (path: string) => void;
 }
 
 /** Lista de carpetas con casillas y el botón para revisar y borrar. */
-export function CleanPanel({ items, language, showNames, onCleaned }: Props) {
+export function CleanPanel(props: Props) {
+  const { items, language, showNames, permanent, onRule, onCleaned } = props;
   // Solo guarda lo que el usuario cambió: el resto sigue la selección propuesta.
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
   const [request, setRequest] = useState<CleanRequest[] | null>(null);
   const t = texts[language];
 
-  const isChosen = (f: Folder) => !f.blocker && (changed[f.path] ?? f.selection === "auto");
+  const isChosen = (f: Folder) =>
+    isCleanable(f) && (changed[f.path] ?? (f.rule === "always" || f.selection === "auto"));
   const chosen = items
     .map(({ project, measurement }) => ({
       project,
@@ -52,6 +56,12 @@ export function CleanPanel({ items, language, showNames, onCleaned }: Props) {
             language={language}
             isChosen={isChosen}
             onToggle={(f) => setChanged({ ...changed, [f.path]: !isChosen(f) })}
+            onRule={(f, rule) => {
+              // La regla nueva manda sobre lo que se marcó antes a mano.
+              const { [f.path]: _, ...rest } = changed;
+              setChanged(rest);
+              onRule(project.path, f, rule);
+            }}
           />
         </div>
       ))}
@@ -70,6 +80,7 @@ export function CleanPanel({ items, language, showNames, onCleaned }: Props) {
       {request && (
         <CleanDialog
           request={request}
+          startPermanent={permanent}
           language={language}
           onCleaned={onCleaned}
           onClose={() => {
@@ -87,9 +98,10 @@ interface FoldersProps {
   language: Language;
   isChosen: (folder: Folder) => boolean;
   onToggle: (folder: Folder) => void;
+  onRule: (folder: Folder, rule: Rule | null) => void;
 }
 
-function Folders({ measurement, language, isChosen, onToggle }: FoldersProps) {
+function Folders({ measurement, language, isChosen, onToggle, onRule }: FoldersProps) {
   const t = texts[language];
   if (!measurement || measurement.status === "loading") return <p>{t.measuring}</p>;
   if (measurement.status === "error") {
@@ -122,7 +134,7 @@ function Folders({ measurement, language, isChosen, onToggle }: FoldersProps) {
                   <input
                     type="checkbox"
                     checked={isChosen(folder)}
-                    disabled={folder.blocker !== null}
+                    disabled={!isCleanable(folder)}
                     onChange={() => onToggle(folder)}
                   />
                   {folder.relative}
@@ -135,17 +147,40 @@ function Folders({ measurement, language, isChosen, onToggle }: FoldersProps) {
                 )}
               </td>
               <td>
-                <span className={`tag ${folder.blocker ? "blocked" : folder.selection}`}>
-                  {folder.blocker ? t.blocked : t.selectionName[folder.selection]}
-                </span>
+                {folder.blocker ? (
+                  <span className="tag blocked">{t.blocked}</span>
+                ) : (
+                  !folder.rule && (
+                    <span className={`tag ${folder.selection}`}>
+                      {t.selectionName[folder.selection]}
+                    </span>
+                  )
+                )}
+                <select
+                  className={`rule ${folder.rule ?? "default"}`}
+                  aria-label={`${t.ruleFor} ${folder.relative}`}
+                  value={folder.rule ?? "default"}
+                  onChange={(e) => {
+                    const value = e.target.value as Rule | "default";
+                    onRule(folder, value === "default" ? null : value);
+                  }}
+                >
+                  {(["default", "always", "never"] as const).map((name) => (
+                    <option key={name} value={name}>
+                      {t.ruleName[name]}
+                    </option>
+                  ))}
+                </select>
               </td>
               <td>
                 {folder.blocker ? (
                   <Reason reason={folder.blocker} names={t.blocker} />
+                ) : folder.rule === "never" ? (
+                  t.ignored
                 ) : (
                   t.recoveryText[folder.recovery]
                 )}
-                {!folder.blocker &&
+                {isCleanable(folder) &&
                   folder.warnings.map((w) => (
                     <span key={w.code} className="note">
                       <Reason reason={w} names={t.warning} />

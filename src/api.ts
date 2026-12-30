@@ -4,6 +4,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 export type Kind = "unity" | "unreal" | "web";
 export type Language = "es" | "en";
 export type Theme = "system" | "light" | "dark";
+export type Sort = "name" | "size" | "activity";
+/** Lo que el usuario decidió para una carpeta; sin regla decide la aplicación. */
+export type Rule = "always" | "never";
 export type Selection = "auto" | "review";
 export type Recovery =
   | "unityLibrary"
@@ -33,6 +36,9 @@ export interface Account {
 export interface AppState {
   language: Language;
   theme: Theme;
+  sort: Sort;
+  /** Opción inicial al limpiar: borrar en vez de usar la papelera. */
+  permanent: boolean;
   account: Account | null;
   canLogIn: boolean;
   projects: Project[];
@@ -50,6 +56,7 @@ export type BlockerCode =
   | "gitFailed"
   | "unreadable"
   | "notRegenerable"
+  | "ignored"
   | "inUse"
   | "programsUnknown";
 
@@ -73,6 +80,7 @@ export interface Folder {
   recovery: Recovery;
   blocker: Blocker | null;
   warnings: Warning[];
+  rule: Rule | null;
   bytes: number;
   files: number;
   unreadable: number;
@@ -151,6 +159,7 @@ export type ErrorCode =
   | "gitUnfinished"
   | "branchName"
   | "branchExists"
+  | "trash"
   | "git"
   | "loginCancelled"
   | "loginTimeout"
@@ -174,6 +183,12 @@ export const addProjects = (paths: string[]) => invoke<AppState>("add_projects",
 export const removeProject = (path: string) => invoke<AppState>("remove_project", { path });
 export const setLanguage = (language: Language) => invoke<void>("set_language", { language });
 export const setTheme = (theme: Theme) => invoke<void>("set_theme", { theme });
+export const setSort = (sort: Sort) => invoke<void>("set_sort", { sort });
+export const setPermanent = (permanent: boolean) => invoke<void>("set_permanent", { permanent });
+export const setRule = (path: string, folder: string, rule: Rule | null) =>
+  invoke<void>("set_rule", { path, folder, rule });
+/** Milisegundos desde 1970, o `null` si no hay archivos propios. */
+export const lastActivity = (path: string) => invoke<number | null>("last_activity", { path });
 export const logIn = () => invoke<Account>("log_in");
 export const cancelLogIn = () => invoke<void>("cancel_log_in");
 export const logOut = () => invoke<void>("log_out");
@@ -197,6 +212,9 @@ export const gitFileDiff = (path: string, file: ChangedFile) =>
   invoke<Diff>("git_file_diff", { path, file: fileRef(file) });
 export const gitCommit = (path: string, message: string, files: ChangedFile[]) =>
   invoke<void>("git_commit", { path, message, files: files.map(fileRef) });
+/** Devuelve archivos al último commit; su contenido actual va a la papelera. */
+export const gitDiscard = (path: string, files: ChangedFile[]) =>
+  invoke<void>("git_discard", { path, files: files.map((f) => f.path) });
 export const gitPush = (path: string) => invoke<void>("git_push", { path });
 export const gitPull = (path: string) => invoke<void>("git_pull", { path });
 export const gitBranches = (path: string) => invoke<Branches>("git_branches", { path });

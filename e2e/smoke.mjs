@@ -54,6 +54,8 @@ git("tienda", "add", "-A");
 git("tienda", "commit", "-q", "-m", "Agregar portada");
 write("tienda/index.html", "<h1>Tienda</h1>\n");
 write("tienda/notas.txt", "pendiente\n");
+write("tienda/Enemigo.cs", "class Enemigo {}\n");
+write("tienda/Enemigo.cs.meta", "guid: 1\n");
 // La aplicación usa la identidad del repositorio, y la máquina puede no tener.
 git("tienda", "config", "user.name", "Prueba");
 git("tienda", "config", "user.email", "prueba@example.com");
@@ -62,6 +64,7 @@ git("tienda", "config", "commit.gpgsign", "false");
 write("carreras/ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 6000.0.0f1\n");
 write("carreras/Assets/escena.unity", "x");
 write("carreras/Library/cache", Buffer.alloc(6 * MB));
+write("carreras/Temp/cache", Buffer.alloc(2 * MB));
 write("mundo/Mundo.uproject", "{}");
 write("mundo/Intermediate/cache", Buffer.alloc(4 * MB));
 
@@ -99,13 +102,14 @@ const shows = (text) =>
   until(`se ve «${text}»`, () =>
     window.script("return document.body.innerText.includes(arguments[0])", text),
   );
-const click = (text) =>
+const click = (text, exact = false) =>
   until(`clic en «${text}»`, () =>
     window.script(
-      `const b = [...document.querySelectorAll("button")].find((b) => !b.disabled && b.textContent.includes(arguments[0]));
+      `const b = [...document.querySelectorAll("button")].find((b) => !b.disabled && (arguments[1] ? b.textContent === arguments[0] : b.textContent.includes(arguments[0])));
        b?.click();
        return Boolean(b);`,
       text,
+      exact,
     ),
   );
 const check = (label) =>
@@ -154,7 +158,7 @@ async function shot(name) {
 try {
   window = await (windows ? openWithWebView2 : openWithDriver)(application);
   console.log("ok  la aplicación abre");
-  await shows("2 sin commit · 1 sin subir");
+  await shows("4 sin commit · 1 sin subir");
   await shows("sin git");
   await click("tienda");
   await shows("Modificado");
@@ -163,6 +167,21 @@ try {
   await shot("cambios");
   await click("Consultar servidor");
   await shows("Última consulta:");
+
+  // Un archivo de Unity y su .meta van juntos; al descartarlos queda una copia.
+  await shows("+ .meta");
+  await click("Enemigo.cs");
+  await shot("descartar");
+  await click("Descartar cambios…");
+  await shows("¿Descartar estos cambios?");
+  expect("nada se descarta antes de confirmar", exists("tienda/Enemigo.cs"));
+  await click("Descartar", true);
+  await shows("2 sin commit · 1 sin subir");
+  expect("los dos archivos ya no están", !exists("tienda/Enemigo.cs") && !exists("tienda/Enemigo.cs.meta"));
+  expect(
+    "los dos están en la papelera",
+    trashed().filter((name) => name.includes("Enemigo.cs")).length === 2,
+  );
 
   // Commit de un solo archivo, subirlo y crear una rama.
   await window.script(`document.querySelector('[aria-label="notas.txt"]').click()`);
@@ -256,8 +275,33 @@ try {
   expect("los recursos siguen", exists("carreras/Assets/escena.unity"));
   await click("Cerrar");
 
-  // Ajustes: tema oscuro e inglés.
+  // Reglas: una carpeta ignorada no se puede marcar y no suma espacio.
+  await click("carreras");
+  await click("Limpieza");
+  await shows("Temp");
+  await fill('[aria-label="Qué hacer siempre con Temp"]', "never");
+  await shows("La ignoras siempre");
+  await shows("0 B seleccionados");
+  await shot("reglas");
+  await fill('[aria-label="Qué hacer siempre con Temp"]', "always");
+  await shows("2 MB seleccionados");
+
+  // Lista: filtrar y ordenar.
+  const listed = () =>
+    window.script(
+      `return [...document.querySelectorAll(".project strong")].map((e) => e.textContent).join()`,
+    );
+  await fill('[aria-label="Filtrar proyectos"]', "unreal");
+  await until("solo queda mundo", async () => (await listed()) === "mundo");
+  await fill('[aria-label="Filtrar proyectos"]', "");
+  await fill(".list-tools select", "activity");
+  await shows("Actividad:");
+  await until("los tres vuelven", async () => (await listed()).split(",").length === 3);
+  await shot("lista");
+
+  // Ajustes: borrado definitivo, tema oscuro e inglés.
   await window.script(`document.querySelector('[aria-label="Ajustes"]').click()`);
+  await fill(".settings label:nth-of-type(3) select", "delete");
   await fill(".settings label:nth-of-type(2) select", "dark");
   await fill(".settings label:nth-of-type(1) select", "en");
   await shows("Settings");
@@ -268,7 +312,8 @@ try {
   await shows("Changes");
   await shot("oscuro-ingles");
   const saved = JSON.parse(fs.readFileSync(dataFile, "utf8"));
-  expect("los ajustes se guardan", saved.theme === "dark" && saved.language === "en");
+  expect("los ajustes se guardan", saved.theme === "dark" && saved.language === "en" && saved.permanent && saved.sort === "activity");
+  expect("las reglas se guardan", saved.projects[0].rules.Temp === "always");
   expect("el proyecto de Unreal sigue", exists("mundo/Mundo.uproject"));
   console.log("Todo correcto");
 } catch (e) {

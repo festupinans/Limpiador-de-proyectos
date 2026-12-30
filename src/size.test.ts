@@ -1,14 +1,15 @@
 import { expect, test } from "vitest";
-import type { Folder } from "./api";
+import type { Folder, Rule } from "./api";
 import { formatSize, sum } from "./size";
 
-const folder = (path: string, bytes: number, blocked = false): Folder => ({
+const folder = (path: string, bytes: number, blocked = false, rule: Rule | null = null): Folder => ({
   path,
   relative: path,
   bytes,
   selection: "auto",
   blocker: blocked ? { code: "tracked" } : null,
   warnings: [],
+  rule,
   recovery: "runOrBuild",
   files: 1,
   unreadable: 0,
@@ -25,6 +26,7 @@ test("no muestra 1024 cuando el redondeo alcanza la unidad siguiente", () => {
   expect(formatSize(1024 ** 2 - 1, "en")).toBe("1 MB");
 });
 
-test("no cuenta dos veces una carpeta ni suma las bloqueadas", () => {
-  expect(sum([folder("a", 10), folder("b", 5), folder("a", 10), folder("c", 99, true)])).toBe(15);
+test("no cuenta dos veces una carpeta ni suma las bloqueadas ni las ignoradas", () => {
+  const extra = [folder("c", 99, true), folder("d", 99, false, "never")];
+  expect(sum([folder("a", 10), folder("b", 5), folder("a", 10), ...extra])).toBe(15);
 });

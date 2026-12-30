@@ -5,7 +5,8 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::ops::AddAssign;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Size {
@@ -74,6 +75,33 @@ fn walk(dir: &Path) -> (Size, HardLinks) {
     (size, links)
 }
 
+/// Fecha del archivo que cambió más tarde. No entra en `skip`, en los datos de
+/// git ni en paquetes instalados, que cambian sin que el usuario trabaje.
+pub fn last_change(dir: &Path, skip: &[PathBuf]) -> Option<SystemTime> {
+    let mut last = None;
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            let path = entry.path();
+            if name != ".git" && name != "node_modules" && !skip.contains(&path) {
+                dirs.push(path);
+            }
+        } else if kind.is_file() && name != ".git" {
+            last = last.max(entry.metadata().and_then(|m| m.modified()).ok());
+        }
+    }
+    let below = dirs
+        .par_iter()
+        .map(|d| last_change(d, skip))
+        .max()
+        .flatten();
+    last.max(below)
+}
+
 #[cfg(unix)]
 fn hard_link_id(meta: &fs::Metadata) -> Option<((u64, u64), u64)> {
     use std::os::unix::fs::MetadataExt;
@@ -137,5 +165,25 @@ mod tests {
         t.file("dentro/y.bin", 70);
         std::fs::hard_link(t.path("dentro/y.bin"), t.path("dentro/sub/y.bin")).unwrap();
         assert_eq!(measure(&t.path("dentro")).bytes, 70);
+    }
+
+    #[test]
+    fn last_change_only_looks_at_the_users_files() {
+        let t = Tree::new();
+        let at = |name: &str, seconds: u64| {
+            t.file(name, 1);
+            let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            let file = fs::File::options().write(true).open(t.path(name)).unwrap();
+            file.set_modified(time).unwrap();
+            time
+        };
+        at("package.json", 1000);
+        let expected = at("src/a/b.js", 2000);
+        at("dist/app.js", 9000);
+        at(".git/index", 9000);
+        at("node_modules/x/a.js", 9000);
+        assert_eq!(last_change(t.root(), &[t.path("dist")]), Some(expected));
+        t.dir("vacía");
+        assert_eq!(last_change(&t.path("vacía"), &[]), None);
     }
 }

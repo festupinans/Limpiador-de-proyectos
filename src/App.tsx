@@ -9,6 +9,8 @@ import type {
   Language,
   Loadable,
   Project,
+  Rule,
+  Sort,
   Theme,
 } from "./api";
 import { CleanPanel } from "./CleanPanel";
@@ -18,6 +20,7 @@ import { gitSummary } from "./gitSummary";
 import { Icon } from "./Icon";
 import { texts } from "./i18n";
 import { ProjectDetail } from "./ProjectDetail";
+import { filterProjects, sortProjects } from "./projectList";
 import { SettingsDialog } from "./SettingsDialog";
 import { formatSize, sum } from "./size";
 import { SpaceBar } from "./SpaceBar";
@@ -25,6 +28,10 @@ import { SpaceBar } from "./SpaceBar";
 export function App() {
   const [language, setLanguage] = useState<Language>("es");
   const [theme, setTheme] = useState<Theme>("system");
+  const [sort, setSort] = useState<Sort>("name");
+  const [permanent, setPermanent] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [activity, setActivity] = useState<Record<string, number | null>>({});
   const [account, setAccount] = useState<Account | null>(null);
   const [canLogIn, setCanLogIn] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -52,6 +59,11 @@ export function App() {
     setStatuses((all) => ({ ...all, [path]: result }));
   }, []);
 
+  const readActivity = useCallback(async (path: string) => {
+    const result = await api.load(api.lastActivity(path));
+    if (result.status === "ready") setActivity((all) => ({ ...all, [path]: result.value }));
+  }, []);
+
   /** Ejecuta una acción del usuario y muestra el error, si lo hay. */
   const run = async (action: () => Promise<void>) => {
     setError(null);
@@ -68,6 +80,8 @@ export function App() {
       .then((state) => {
         setLanguage(state.language);
         setTheme(state.theme);
+        setSort(state.sort);
+        setPermanent(state.permanent);
         setAccount(state.account);
         setCanLogIn(state.canLogIn);
         setProjects(state.projects);
@@ -93,9 +107,10 @@ export function App() {
       if (project.exists && !requested.current.has(project.path)) {
         void measure(project.path);
         void refreshGit(project.path);
+        void readActivity(project.path);
       }
     }
-  }, [projects, measure, refreshGit]);
+  }, [projects, measure, refreshGit, readActivity]);
 
   // Al volver a la ventana, git pudo cambiar desde otro programa.
   useEffect(() => {
@@ -164,12 +179,38 @@ export function App() {
       await api.setTheme(next);
     });
 
+  const changeSort = (next: Sort) =>
+    run(async () => {
+      setSort(next);
+      await api.setSort(next);
+    });
+
+  const changePermanent = (next: boolean) =>
+    run(async () => {
+      setPermanent(next);
+      await api.setPermanent(next);
+    });
+
+  const changeRule = (path: string, folder: Folder, rule: Rule | null) =>
+    run(async () => {
+      await api.setRule(path, folder.relative, rule);
+      // El tamaño no cambia: no hace falta medir de nuevo.
+      setMeasurements((all) => {
+        const m = all[path];
+        if (m?.status !== "ready") return all;
+        const value = m.value.map((f) => (f.path === folder.path ? { ...f, rule } : f));
+        return { ...all, [path]: { status: "ready", value } };
+      });
+    });
+
   if (!projects) return null;
 
   const current = projects.find((p) => p.path === selected) ?? projects[0];
   const listed = projects.map((p) => measurements[p.path]);
   const total = sum(listed.flatMap((m) => (m?.status === "ready" ? m.value : [])));
   const measuring = listed.some((m) => m?.status === "loading");
+
+  const visible = sortProjects(filterProjects(projects, filter), sort, measurements, activity);
 
   const sizeLabel = (project: Project) => {
     const m = measurements[project.path];
@@ -202,8 +243,30 @@ export function App() {
             )}
           </div>
         )}
+        {projects.length > 1 && (
+          <div className="list-tools">
+            <input
+              type="search"
+              aria-label={t.filter}
+              placeholder={t.filter}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <label>
+              {t.sortBy}
+              <select value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
+                {(["name", "size", "activity"] as const).map((name) => (
+                  <option key={name} value={name}>
+                    {t.sortName[name]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
         <ul className="projects">
-          {projects.map((project) => (
+          {visible.length === 0 && projects.length > 0 && <li className="muted">{t.noMatches}</li>}
+          {visible.map((project) => (
             <li key={project.path}>
               <button
                 className="project"
@@ -219,6 +282,14 @@ export function App() {
                   <span>
                     {t.kind[project.kind]} · {sizeLabel(project)}
                   </span>
+                  {sort === "activity" && activity[project.path] && (
+                    <span>
+                      {t.lastActivity}{" "}
+                      {new Date(activity[project.path]!).toLocaleDateString(language, {
+                        dateStyle: "medium",
+                      })}
+                    </span>
+                  )}
                   {project.exists && <span>{gitSummary(statuses[project.path], t)}</span>}
                 </span>
               </button>
@@ -253,6 +324,8 @@ export function App() {
                 .filter((p) => p.exists)
                 .map((project) => ({ project, measurement: measurements[project.path] }))}
               language={language}
+              permanent={permanent}
+              onRule={changeRule}
               onCleaned={afterClean}
             />
           </section>
@@ -263,6 +336,8 @@ export function App() {
             git={statuses[current.path]}
             measurement={measurements[current.path]}
             language={language}
+            permanent={permanent}
+            onRule={changeRule}
             onMeasure={() => measure(current.path)}
             onCleaned={afterClean}
             onRefreshGit={() => refreshGit(current.path)}
@@ -286,11 +361,13 @@ export function App() {
         <SettingsDialog
           language={language}
           theme={theme}
+          permanent={permanent}
           account={account}
           canLogIn={canLogIn}
           t={t}
           onLanguage={changeLanguage}
           onTheme={changeTheme}
+          onPermanent={changePermanent}
           onAccount={setAccount}
           onClose={() => setSettings(false)}
         />

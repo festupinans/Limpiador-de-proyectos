@@ -2,7 +2,7 @@
 
 use crate::measure;
 use crate::safety::{self, Blocker};
-use crate::store::Project;
+use crate::store::{Project, Rule};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,10 +35,7 @@ pub fn clean(
     folders
         .iter()
         .map(|folder| {
-            let relative = folder
-                .strip_prefix(&project.path)
-                .unwrap_or(folder)
-                .to_path_buf();
+            let relative = project.relative(folder);
             let outcome = clean_one(project, folder, &remove);
             if let Outcome::Removed { bytes } = outcome {
                 done(&relative, bytes);
@@ -62,6 +59,9 @@ fn clean_one(
     let Some(candidate) = safety::find_candidate(&project.path, project.kind, folder) else {
         return blocked(Blocker::NotRegenerable);
     };
+    if project.rule(folder) == Some(Rule::Never) {
+        return blocked(Blocker::Ignored);
+    }
     if let Some(blocker) = safety::program_using(&project.path, project.kind) {
         return blocked(blocker);
     }
@@ -94,6 +94,7 @@ mod tests {
             path: t.root().to_path_buf(),
             name: "prueba".into(),
             kind,
+            rules: Default::default(),
         }
     }
 
@@ -165,6 +166,25 @@ mod tests {
         assert_eq!(results[1], Outcome::Removed { bytes: 7 });
         assert_eq!(log.len(), 1);
         assert!(t.path("dist/app.js").exists());
+    }
+
+    #[test]
+    fn an_ignored_folder_is_never_deleted() {
+        let t = Tree::new();
+        t.file("package.json", 1);
+        t.file("apps/web/package.json", 1);
+        t.file("apps/web/dist/app.js", 5);
+        let mut project = project(&t, ProjectKind::Web);
+        project.rules.insert("apps/web/dist".into(), Rule::Never);
+        let folders = [t.path("apps/web/dist")];
+        let results = clean(&project, &folders, delete, |_, _| panic!("no se borra"));
+        assert_eq!(
+            results[0].outcome,
+            Outcome::Blocked {
+                blocker: Blocker::Ignored
+            }
+        );
+        assert!(t.path("apps/web/dist/app.js").exists());
     }
 
     #[test]

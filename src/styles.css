@@ -37,7 +37,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 15px; height: 1
 
 .icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
-button, select, input:not([type]), textarea {
+button, select, input:not([type]), input[type="search"], textarea {
   font: inherit;
   color: inherit;
   min-height: 34px;
@@ -95,6 +95,11 @@ aside footer { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var
 .space-bar .unreal { background: var(--unreal); }
 .space-bar .web { background: var(--web); }
 
+.list-tools { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--border); }
+.list-tools input { width: 100%; }
+.list-tools label { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.list-tools label select { min-width: 0; color: var(--text); }
+.projects > .muted { padding: 8px; }
 .projects { flex: 1; overflow-y: auto; padding: 8px; border-top: 1px solid var(--border); }
 .project {
   justify-content: flex-start;
@@ -136,7 +141,8 @@ th { padding-top: 0; color: var(--muted); font-size: 12px; font-weight: 500; }
 td:first-child { overflow-wrap: anywhere; }
 th:nth-child(1) { width: 24%; }
 th:nth-child(2) { width: 130px; }
-th:nth-child(3) { width: 125px; }
+th:nth-child(3) { width: 185px; }
+td:nth-child(3) { padding-right: 20px; }
 td label { display: flex; gap: 10px; align-items: center; }
 .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.number { padding-right: 20px; }
@@ -148,6 +154,8 @@ meter::-webkit-meter-optimum-value { border-radius: 2px; background: var(--accen
 .tag { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 12px; white-space: nowrap; color: var(--accent); background: var(--accent-back); }
 .tag.review { color: var(--review); background: var(--review-back); }
 .tag.blocked { color: var(--danger); background: var(--removed-back); }
+.rule { width: 100%; min-height: 28px; margin-top: 4px; padding-block: 2px; padding-left: 8px; font-size: 12px; }
+.rule.default { color: var(--muted); }
 .note { color: var(--review); font-size: 12px; }
 .failed, td .blocked, .row .blocked { color: var(--danger); }
 .note, .block { display: block; }
@@ -226,6 +234,8 @@ summary { cursor: pointer; }
 .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-name, .file-place { display: flex; max-width: 100%; }
 .file-name { font-weight: 550; }
+.meta-file { flex: none; margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.discard { display: flex; margin: 6px 6px 0 auto; }
 .file-place { gap: 8px; color: var(--muted); font-size: 12px; }
 .file-place > :first-child { flex: none; }
 /* Con la dirección invertida, los puntos suspensivos quedan al principio. */

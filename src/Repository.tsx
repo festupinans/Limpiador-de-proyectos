@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   gitCommit,
+  gitDiscard,
   gitFetch,
   gitPull,
   gitPush,
@@ -19,7 +20,7 @@ import { History } from "./History";
 import { Icon } from "./Icon";
 import { texts } from "./i18n";
 
-export type GitAction = "fetch" | "push" | "pull" | "commit" | "switch";
+export type GitAction = "fetch" | "push" | "pull" | "commit" | "switch" | "discard";
 /** Ejecuta una acción y actualiza el estado. Devuelve si terminó bien. */
 export type RunGit = (action: GitAction, work: () => Promise<void>) => Promise<boolean>;
 
@@ -89,6 +90,7 @@ export function Repository({ project, git, language, tab, onRefresh }: Props) {
             const done = await run("commit", () => gitCommit(project.path, message, files));
             if (done) setDraft(EMPTY);
           }}
+          onDiscard={(files) => run("discard", () => gitDiscard(project.path, files))}
         />
       ) : (
         <History project={project.path} git={git.value} language={language} />

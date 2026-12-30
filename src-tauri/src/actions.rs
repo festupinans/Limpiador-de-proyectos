@@ -3,10 +3,11 @@
 //! Ninguna fuerza nada: si git se niega para proteger trabajo, se informa.
 
 use crate::git::{
-    ChangedFileRef, GitError, Output, Result, execute, execute_with, root, run, status,
+    Change, ChangedFileRef, GitError, Output, Result, execute, execute_with, root, run, status,
 };
 use serde::Serialize;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Holgado: puede incluir un inicio de sesión en el navegador, archivos
@@ -131,6 +132,53 @@ pub fn commit(project: &Path, message: &str, files: &[ChangedFileRef]) -> Result
     result
 }
 
+/// Deja los archivos como en el último commit.
+///
+/// Lo que hay ahora en la carpeta pasa antes por `trash`: si no se puede
+/// guardar, ese archivo no cambia. Sirve también para archivos nuevos.
+pub fn discard(
+    project: &Path,
+    paths: &[String],
+    trash: impl Fn(&Path) -> std::result::Result<(), String>,
+) -> Result<()> {
+    // Se vuelve a leer el estado: así solo se aceptan archivos con cambios.
+    let status = status(project)?;
+    let mut files = Vec::new();
+    for path in paths {
+        let file = status.files.iter().find(|f| &f.path == path);
+        let file = file.ok_or_else(|| GitError::Failed(path.clone()))?;
+        if file.change == Change::Conflicted {
+            return Err(GitError::Unfinished);
+        }
+        // Unir los tramos da a Windows las barras que espera su papelera.
+        let full: PathBuf = status.root.join(path).components().collect();
+        let kind = fs::symlink_metadata(&full);
+        if kind.as_ref().is_ok_and(|m| m.is_dir()) {
+            // Un repositorio dentro de otro: tiene su propio trabajo.
+            return Err(GitError::Failed(path.clone()));
+        }
+        files.push((file, full, kind.is_ok()));
+    }
+    for (file, full, exists) in files {
+        if exists {
+            trash(&full).map_err(GitError::Trash)?;
+        }
+        if file.change == Change::Untracked {
+            continue;
+        }
+        let mut args = vec!["--literal-pathspecs"];
+        if status.has_commits {
+            args.extend(["restore", "--source=HEAD", "--staged", "--worktree", "--"]);
+        } else {
+            args.extend(["rm", "--cached", "--force", "--quiet", "--"]);
+        }
+        args.push(&file.path);
+        args.extend(file.from.as_deref());
+        act(&status.root, &args)?;
+    }
+    Ok(())
+}
+
 fn has_ref(root: &Path, name: &str) -> bool {
     run(root, &["rev-parse", "--verify", "--quiet", name]).is_ok()
 }
@@ -251,7 +299,6 @@ mod tests {
     use super::*;
     use crate::git::history;
     use crate::testing::{Tree, git, with_remote};
-    use std::fs;
 
     fn identity(dir: &Path) {
         git(dir, &["config", "user.name", "Prueba"]);
@@ -364,6 +411,77 @@ mod tests {
         git(t.root(), &["config", "user.name", ""]);
         assert!(commit(t.root(), "no", &pending(t.root())).is_err());
         assert_eq!(git(t.root(), &["status", "--porcelain"]), "?? a.txt\n");
+    }
+
+    #[test]
+    fn discarding_keeps_a_copy_and_restores_the_last_commit() {
+        let (t, a, _) = copies();
+        write(&a, "mover.txt", &"línea\n".repeat(20));
+        write(&a, "borrar.txt", "borrar\n");
+        commit_everything(&a, "base");
+        write(&a, "uno.txt", "trabajo\n");
+        write(&a, "raro [1] ñ.txt", "nuevo\n");
+        write(&a, "preparado.txt", "preparado\n");
+        write(&a, "otro.txt", "no se toca\n");
+        git(&a, &["add", "preparado.txt", "uno.txt"]);
+        git(&a, &["mv", "mover.txt", "movido.txt"]);
+        fs::remove_file(a.join("borrar.txt")).unwrap();
+
+        t.dir("papelera");
+        let trash = |path: &Path| {
+            let copy = t.path("papelera").join(path.file_name().unwrap());
+            fs::rename(path, copy).map_err(|e| e.to_string())
+        };
+        let names = [
+            "uno.txt",
+            "raro [1] ñ.txt",
+            "preparado.txt",
+            "movido.txt",
+            "borrar.txt",
+        ];
+        discard(&a, &names.map(String::from), trash).unwrap();
+
+        assert_eq!(git(&a, &["status", "--porcelain"]), "?? otro.txt\n");
+        assert_eq!(read(&a, "uno.txt"), "uno\n");
+        assert!(a.join("mover.txt").is_file() && a.join("borrar.txt").is_file());
+        let kept = t.path("papelera");
+        assert_eq!(read(&kept, "uno.txt"), "trabajo\n");
+        assert_eq!(read(&kept, "raro [1] ñ.txt"), "nuevo\n");
+        assert_eq!(read(&kept, "preparado.txt"), "preparado\n");
+    }
+
+    #[test]
+    fn discarding_changes_nothing_without_a_copy() {
+        let (_t, a, _) = copies();
+        write(&a, "uno.txt", "trabajo\n");
+        let fail = |_: &Path| Err("llena".to_string());
+        let uno = ["uno.txt".to_string()];
+        assert_eq!(
+            discard(&a, &uno, fail),
+            Err(GitError::Trash("llena".into()))
+        );
+        assert_eq!(read(&a, "uno.txt"), "trabajo\n");
+
+        let never = |_: &Path| -> std::result::Result<(), String> { panic!("no se toca") };
+        for bad in ["../b/uno.txt", ".git/config", "nada.txt"] {
+            assert!(discard(&a, &[bad.to_string()], never).is_err());
+        }
+        // Un repositorio dentro de otro no se envía a la papelera.
+        fs::create_dir(a.join("dentro")).unwrap();
+        git(&a.join("dentro"), &["init", "-q"]);
+        write(&a.join("dentro"), "x.txt", "x\n");
+        assert!(discard(&a, &["dentro/".to_string()], never).is_err());
+    }
+
+    #[test]
+    fn discards_before_the_first_commit() {
+        let t = Tree::new();
+        git(t.root(), &["init", "-q"]);
+        write(t.root(), "a.txt", "hola\n");
+        git(t.root(), &["add", "a.txt"]);
+        let trash = |p: &Path| fs::remove_file(p).map_err(|e| e.to_string());
+        discard(t.root(), &["a.txt".to_string()], trash).unwrap();
+        assert_eq!(status(t.root()).unwrap().file_count, 0);
     }
 
     #[test]
