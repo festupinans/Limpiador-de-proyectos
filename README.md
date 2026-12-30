@@ -4,11 +4,12 @@ Aplicación de escritorio para Windows y Linux que reúne tus proyectos de Unity
 
 ## Estado
 
-Etapa 4 de 5, en curso. La aplicación ya permite:
+Etapas 4 y 5 en curso. La aplicación ya permite:
 
 - Agregar proyectos, reconocer su tipo y medir cuánto espacio se puede liberar.
 - Ver la rama, los cambios sin commit, las diferencias, el historial y los commits sin subir o sin bajar.
 - Borrar carpetas regenerables de uno o varios proyectos, a la papelera o de forma definitiva.
+- Elegir idioma (español o inglés) y tema (claro, oscuro o el del sistema).
 - Hacer commit de los archivos elegidos, subir, bajar y cambiar o crear ramas.
 
 Falta el inicio de sesión con Google. Es una versión de prueba: úsala primero con copias de tus proyectos.
@@ -55,5 +56,6 @@ npm run tauri build    # crea los instaladores
 | `src-tauri/src/trash.rs` | Papelera de Windows y Linux |
 | `src-tauri/src/store.rs` | Guarda la lista, los ajustes y el registro de limpieza |
 | `src/` | Interfaz en React |
+| `design/icono.svg` | Icono; `npx tauri icon` crea los demás tamaños a partir de un PNG |
 | `src/i18n.ts` | Textos en español e inglés |
 | `e2e/smoke.mjs` | Prueba la aplicación compilada en Windows y Linux |

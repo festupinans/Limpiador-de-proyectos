@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { gitBranches, type Branches, type GitStatus, type SwitchTo } from "./api";
+import { Icon } from "./Icon";
 import type { Texts } from "./i18n";
 
 interface Props {
@@ -64,6 +65,7 @@ export function BranchPicker({ project, git, busy, t, onSwitch }: Props) {
   const others = branches.local.filter((b) => b !== git.branch);
   return (
     <label className="actions">
+      <Icon name="branch" />
       {t.branch}
       <select
         value={`local:${git.branch ?? ""}`}

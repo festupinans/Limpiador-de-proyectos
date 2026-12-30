@@ -6,14 +6,17 @@ import type {
   Language,
   Recovery,
   Selection,
+  Theme,
   WarningCode,
 } from "./api";
 import type { GitAction } from "./Repository";
 
 const es = {
   title: "Limpiador de proyectos",
-  projects: "Proyectos",
+  settings: "Ajustes",
   language: "Idioma",
+  theme: "Tema",
+  themeName: { system: "Como el sistema", light: "Claro", dark: "Oscuro" } as Record<Theme, string>,
   addFolder: "Agregar proyecto",
   search: "Buscar proyectos",
   pickProject: "Elige la carpeta de un proyecto",
@@ -21,7 +24,7 @@ const es = {
   noProjects: "Todavía no hay proyectos",
   noProjectsHint:
     "Agrega la carpeta de un proyecto de Unity, Unreal o web, o busca varios dentro de una carpeta.",
-  total: "Se puede liberar en total",
+  total: "Se puede liberar",
   measuring: "Midiendo…",
   missing: "No se encuentra la carpeta",
   missingHint: "Puede que se haya movido o que su disco no esté conectado.",
@@ -182,15 +185,17 @@ export type Texts = typeof es;
 
 const en: Texts = {
   title: "Project Cleaner",
-  projects: "Projects",
+  settings: "Settings",
   language: "Language",
+  theme: "Theme",
+  themeName: { system: "Same as system", light: "Light", dark: "Dark" },
   addFolder: "Add project",
   search: "Find projects",
   pickProject: "Choose a project folder",
   pickSearch: "Choose where to look for projects",
   noProjects: "No projects yet",
   noProjectsHint: "Add a Unity, Unreal or web project folder, or find several inside a folder.",
-  total: "Total you can free up",
+  total: "You can free up",
   measuring: "Measuring…",
   missing: "Folder not found",
   missingHint: "It may have been moved, or its drive may be disconnected.",

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Folder, GitStatus, Language, Loadable, Project } from "./api";
 import { CleanPanel } from "./CleanPanel";
 import { CleanupLog } from "./CleanupLog";
+import { Icon } from "./Icon";
 import { texts } from "./i18n";
 import { Repository } from "./Repository";
 
@@ -25,11 +26,14 @@ export function ProjectDetail(props: Props) {
   return (
     <section>
       <header className="detail">
+        <span className={`badge ${project.kind}`}>
+          <Icon name={project.kind} />
+        </span>
         <div>
           <h2>{project.name}</h2>
           <p className="path">{project.path}</p>
         </div>
-        <button onClick={onRemove} title={t.removeHint}>
+        <button className="quiet" onClick={onRemove} title={t.removeHint}>
           {t.remove}
         </button>
       </header>
@@ -53,6 +57,7 @@ export function ProjectDetail(props: Props) {
                 onClick={onMeasure}
                 disabled={measurement?.status === "loading"}
               >
+                <Icon name="refresh" />
                 {t.measureAgain}
               </button>
               <CleanPanel

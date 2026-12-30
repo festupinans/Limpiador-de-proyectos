@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Folder, Language, Loadable, Project } from "./api";
 import { CleanDialog, type CleanRequest } from "./CleanDialog";
 import { ErrorText } from "./ErrorText";
+import { Icon } from "./Icon";
 import { texts } from "./i18n";
 import { formatSize, sum } from "./size";
 
@@ -40,7 +41,10 @@ export function CleanPanel({ items, language, showNames, onCleaned }: Props) {
         <div key={project.path} className="clean-item">
           {showNames && (
             <h3>
-              {project.name} <span className="muted">{t.kind[project.kind]}</span>
+              <span className={`badge ${project.kind}`}>
+                <Icon name={project.kind} />
+              </span>
+              {project.name}
             </h3>
           )}
           <Folders
@@ -97,6 +101,7 @@ function Folders({ measurement, language, isChosen, onToggle }: FoldersProps) {
     );
   }
   const folders = measurement.value;
+  const largest = Math.max(...folders.map((f) => f.bytes));
   if (folders.length === 0) return <p>{t.nothing}</p>;
   return (
     <>
@@ -123,7 +128,12 @@ function Folders({ measurement, language, isChosen, onToggle }: FoldersProps) {
                   {folder.relative}
                 </label>
               </td>
-              <td className="number">{formatSize(folder.bytes, language)}</td>
+              <td className="number">
+                {formatSize(folder.bytes, language)}
+                {folders.length > 1 && (
+                  <meter max={largest || 1} value={folder.bytes} aria-hidden="true" />
+                )}
+              </td>
               <td>
                 <span className={`tag ${folder.blocker ? "blocked" : folder.selection}`}>
                   {folder.blocker ? t.blocked : t.selectionName[folder.selection]}

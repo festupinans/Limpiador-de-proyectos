@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 export type Kind = "unity" | "unreal" | "web";
 export type Language = "es" | "en";
+export type Theme = "system" | "light" | "dark";
 export type Selection = "auto" | "review";
 export type Recovery =
   | "unityLibrary"
@@ -25,6 +26,7 @@ export interface Project {
 
 export interface AppState {
   language: Language;
+  theme: Theme;
   projects: Project[];
 }
 
@@ -160,6 +162,7 @@ export const loadState = () => invoke<AppState>("load_state");
 export const addProjects = (paths: string[]) => invoke<AppState>("add_projects", { paths });
 export const removeProject = (path: string) => invoke<AppState>("remove_project", { path });
 export const setLanguage = (language: Language) => invoke<void>("set_language", { language });
+export const setTheme = (theme: Theme) => invoke<void>("set_theme", { theme });
 export const discoverProjects = (root: string) => invoke<Found[]>("discover_projects", { root });
 export const measureProject = (path: string) => invoke<Folder[]>("measure_project", { path });
 

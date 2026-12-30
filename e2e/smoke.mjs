@@ -254,6 +254,19 @@ try {
   expect("Library ya no está", !exists("carreras/Library"));
   expect("Intermediate ya no está", !exists("mundo/Intermediate"));
   expect("los recursos siguen", exists("carreras/Assets/escena.unity"));
+  await click("Cerrar");
+
+  // Ajustes: tema oscuro e inglés.
+  await window.script(`document.querySelector('[aria-label="Ajustes"]').click()`);
+  await fill(".settings label:nth-of-type(2) select", "dark");
+  await fill(".settings label:nth-of-type(1) select", "en");
+  await shows("Settings");
+  await click("Close");
+  await click("tienda");
+  await shows("Changes");
+  await shot("oscuro-ingles");
+  const saved = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+  expect("los ajustes se guardan", saved.theme === "dark" && saved.language === "en");
   expect("el proyecto de Unreal sigue", exists("mundo/Mundo.uproject"));
   console.log("Todo correcto");
 } catch (e) {

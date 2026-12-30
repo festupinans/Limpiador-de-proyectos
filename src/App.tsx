@@ -1,16 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "./api";
-import type { AppError, Folder, Found, GitStatus, Language, Loadable, Project } from "./api";
+import type {
+  AppError,
+  Folder,
+  Found,
+  GitStatus,
+  Language,
+  Loadable,
+  Project,
+  Theme,
+} from "./api";
 import { CleanPanel } from "./CleanPanel";
 import { ErrorText } from "./ErrorText";
 import { FoundDialog } from "./FoundDialog";
 import { gitSummary } from "./gitSummary";
+import { Icon } from "./Icon";
 import { texts } from "./i18n";
 import { ProjectDetail } from "./ProjectDetail";
+import { SettingsDialog } from "./SettingsDialog";
 import { formatSize, sum } from "./size";
+import { SpaceBar } from "./SpaceBar";
 
 export function App() {
   const [language, setLanguage] = useState<Language>("es");
+  const [theme, setTheme] = useState<Theme>("system");
+  const [settings, setSettings] = useState(false);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [measurements, setMeasurements] = useState<Record<string, Loadable<Folder[]>>>({});
@@ -50,6 +64,7 @@ export function App() {
       .loadState()
       .then((state) => {
         setLanguage(state.language);
+        setTheme(state.theme);
         setProjects(state.projects);
       })
       .catch((e) => {
@@ -62,6 +77,10 @@ export function App() {
     document.documentElement.lang = language;
     document.title = t.title;
   }, [language, t]);
+
+  useEffect(() => {
+    document.documentElement.style.colorScheme = theme === "system" ? "light dark" : theme;
+  }, [theme]);
 
   // Lee cada proyecto una vez, al aparecer en la lista.
   useEffect(() => {
@@ -134,6 +153,12 @@ export function App() {
       await api.setLanguage(next);
     });
 
+  const changeTheme = (next: Theme) =>
+    run(async () => {
+      setTheme(next);
+      await api.setTheme(next);
+    });
+
   if (!projects) return null;
 
   const current = projects.find((p) => p.path === selected) ?? projects[0];
@@ -152,16 +177,26 @@ export function App() {
     <div className="app">
       <aside>
         <header>
-          <h1>{t.projects}</h1>
-          <select
-            aria-label={t.language}
-            value={language}
-            onChange={(e) => changeLanguage(e.target.value as Language)}
-          >
-            <option value="es">Español</option>
-            <option value="en">English</option>
-          </select>
+          <h1>{t.title}</h1>
+          <button className="quiet" aria-label={t.settings} title={t.settings} onClick={() => setSettings(true)}>
+            <Icon name="settings" />
+          </button>
         </header>
+        {projects.length > 0 && (
+          <div className="total">
+            <span className="muted">{t.total}</span>
+            <strong>
+              {formatSize(total, language)}
+              {measuring && "…"}
+            </strong>
+            <SpaceBar projects={projects} measurements={measurements} />
+            {projects.length > 1 && (
+              <button aria-current={cleaningMany} onClick={() => setCleaningMany(true)}>
+                {t.cleanMany}
+              </button>
+            )}
+          </div>
+        )}
         <ul className="projects">
           {projects.map((project) => (
             <li key={project.path}>
@@ -171,34 +206,27 @@ export function App() {
                 title={project.path}
                 onClick={() => select(project.path)}
               >
-                <strong>{project.name}</strong>
-                <span>
-                  {t.kind[project.kind]} · {sizeLabel(project)}
+                <span className={`badge ${project.kind}`}>
+                  <Icon name={project.kind} />
                 </span>
-                {project.exists && <span>{gitSummary(statuses[project.path], t)}</span>}
+                <span className="summary">
+                  <strong>{project.name}</strong>
+                  <span>
+                    {t.kind[project.kind]} · {sizeLabel(project)}
+                  </span>
+                  {project.exists && <span>{gitSummary(statuses[project.path], t)}</span>}
+                </span>
               </button>
             </li>
           ))}
         </ul>
         <footer>
-          {projects.length > 0 && (
-            <p className="total">
-              {t.total}
-              <strong>
-                {formatSize(total, language)}
-                {measuring && "…"}
-              </strong>
-            </p>
-          )}
-          {projects.length > 1 && (
-            <button aria-current={cleaningMany} onClick={() => setCleaningMany(true)}>
-              {t.cleanMany}
-            </button>
-          )}
-          <button className="primary" onClick={pickAndAdd}>
+          <button className={projects.length === 0 ? "primary" : undefined} onClick={pickAndAdd}>
+            <Icon name="plus" />
             {t.addFolder}
           </button>
           <button onClick={pickAndSearch} disabled={searching}>
+            <Icon name="search" />
             {searching ? t.searching : t.search}
           </button>
         </footer>
@@ -237,11 +265,28 @@ export function App() {
           />
         ) : (
           <div className="empty">
+            <p className="kinds">
+              {(["unity", "unreal", "web"] as const).map((kind) => (
+                <span key={kind} className={`badge ${kind}`}>
+                  <Icon name={kind} />
+                </span>
+              ))}
+            </p>
             <h2>{t.noProjects}</h2>
             <p>{t.noProjectsHint}</p>
           </div>
         )}
       </main>
+      {settings && (
+        <SettingsDialog
+          language={language}
+          theme={theme}
+          t={t}
+          onLanguage={changeLanguage}
+          onTheme={changeTheme}
+          onClose={() => setSettings(false)}
+        />
+      )}
       {found && (
         <FoundDialog
           found={found}

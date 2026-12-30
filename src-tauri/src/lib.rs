@@ -19,7 +19,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
-use store::{Language, LogEntry, Project, Store};
+use store::{Language, LogEntry, Project, Store, Theme};
 use tauri::{AppHandle, Manager, State};
 
 type AppStore = Mutex<Store>;
@@ -79,6 +79,7 @@ struct ProjectView {
 #[derive(Serialize)]
 struct AppState {
     language: Language,
+    theme: Theme,
     projects: Vec<ProjectView>,
 }
 
@@ -102,6 +103,7 @@ fn lock(store: &AppStore) -> MutexGuard<'_, Store> {
 fn view(store: &Store) -> AppState {
     AppState {
         language: store.data.language,
+        theme: store.data.theme,
         projects: store
             .data
             .projects
@@ -208,6 +210,22 @@ fn remove_project(path: PathBuf, store: State<AppStore>) -> Result<AppState, App
 #[tauri::command(async)]
 fn set_language(language: Language, store: State<AppStore>) -> Result<(), AppError> {
     save(&mut lock(&store), |data| data.language = language)
+}
+
+/// Aplica el tema también a la barra de título y a los cuadros del sistema.
+fn apply_theme(app: &AppHandle, theme: Theme) {
+    app.set_theme(match theme {
+        Theme::System => None,
+        Theme::Light => Some(tauri::Theme::Light),
+        Theme::Dark => Some(tauri::Theme::Dark),
+    });
+}
+
+#[tauri::command(async)]
+fn set_theme(theme: Theme, app: AppHandle, store: State<AppStore>) -> Result<(), AppError> {
+    save(&mut lock(&store), |data| data.theme = theme)?;
+    apply_theme(&app, theme);
+    Ok(())
 }
 
 #[tauri::command]
@@ -381,7 +399,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let file = app.path().app_data_dir()?.join("projects.json");
-            app.manage(Mutex::new(Store::open(file)?));
+            let store = Store::open(file)?;
+            apply_theme(app.handle(), store.data.theme);
+            app.manage(Mutex::new(store));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -389,6 +409,7 @@ pub fn run() {
             add_projects,
             remove_project,
             set_language,
+            set_theme,
             discover_projects,
             measure_project,
             clean_folders,

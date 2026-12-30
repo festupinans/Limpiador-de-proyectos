@@ -14,6 +14,15 @@ pub enum Language {
     En,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub path: PathBuf,
@@ -39,6 +48,7 @@ const MAX_LOG: usize = 1000;
 #[serde(default)]
 pub struct Data {
     pub language: Language,
+    pub theme: Theme,
     pub projects: Vec<Project>,
     /// De la más antigua a la más reciente.
     pub log: Vec<LogEntry>,

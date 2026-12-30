@@ -16,6 +16,7 @@ import { BranchPicker } from "./BranchPicker";
 import { Changes, type Draft } from "./Changes";
 import { ErrorText } from "./ErrorText";
 import { History } from "./History";
+import { Icon } from "./Icon";
 import { texts } from "./i18n";
 
 export type GitAction = "fetch" | "push" | "pull" | "commit" | "switch";
@@ -127,9 +128,11 @@ function GitBar({ project, git, language, busy, run }: BarProps) {
             {git.branch && (
               <>
                 <button
+                  className={git.ahead > 0 ? "primary" : undefined}
                   onClick={() => run("push", () => gitPush(path))}
                   disabled={busy !== null || !git.hasCommits || (published && git.ahead === 0)}
                 >
+                  <Icon name="up" />
                   {published ? `${t.push} (${git.ahead})` : t.publish}
                 </button>
                 {published && (
@@ -137,12 +140,14 @@ function GitBar({ project, git, language, busy, run }: BarProps) {
                     onClick={() => run("pull", () => gitPull(path))}
                     disabled={busy !== null || git.behind === 0}
                   >
+                    <Icon name="down" />
                     {t.pull} ({git.behind})
                   </button>
                 )}
               </>
             )}
             <button onClick={() => run("fetch", () => gitFetch(path))} disabled={busy !== null}>
+              <Icon name="refresh" />
               {t.fetch}
             </button>
           </>
