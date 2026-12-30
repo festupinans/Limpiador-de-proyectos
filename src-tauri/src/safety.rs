@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
 /// Motivo que impide borrar. El texto es el archivo, el programa o el detalle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -237,8 +237,9 @@ pub fn program_using(project: &Path, kind: ProjectKind) -> Option<Blocker> {
             .with_exe(UpdateKind::Always),
     );
     system.processes().values().find_map(|process| {
-        // Linux lista también los hilos, que repiten a su proceso.
-        if process.thread_kind().is_some() {
+        // Linux lista también los hilos, que repiten a su proceso, y los
+        // programas terminados, que ya no usan ningún archivo.
+        if process.thread_kind().is_some() || process.status() == ProcessStatus::Zombie {
             return None;
         }
         let running = Running {
@@ -545,6 +546,20 @@ mod tests {
             "/home/ana/.local/bin/unity",
             &["build", "/proyectos/juego"]
         ));
+    }
+
+    /// Linux sigue listando un proceso terminado hasta que su padre lo recoge.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ignores_programs_that_already_ended() {
+        let t = Tree::new();
+        let program = t.path("unity");
+        std::fs::copy("/usr/bin/true", &program).unwrap();
+        let mut child = std::process::Command::new(program).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let blocker = program_using(t.root(), ProjectKind::Unity);
+        child.wait().unwrap();
+        assert_eq!(blocker, None);
     }
 
     #[test]
