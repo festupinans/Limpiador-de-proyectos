@@ -10,10 +10,11 @@ import {
   type Project,
 } from "./api";
 import { Changes } from "./Changes";
+import { CleanPanel } from "./CleanPanel";
+import { CleanupLog } from "./CleanupLog";
 import { ErrorText } from "./ErrorText";
 import { History } from "./History";
 import { texts } from "./i18n";
-import { formatSize, totals } from "./size";
 
 interface Props {
   project: Project;
@@ -21,6 +22,7 @@ interface Props {
   measurement: Loadable<Folder[]> | undefined;
   language: Language;
   onMeasure: () => void;
+  onCleaned: (path: string) => void;
   onRefreshGit: () => Promise<void>;
   onRemove: () => void;
 }
@@ -28,7 +30,7 @@ interface Props {
 const TABS = ["changes", "history", "cleanup"] as const;
 
 export function ProjectDetail(props: Props) {
-  const { project, git, measurement, language, onMeasure, onRefreshGit, onRemove } = props;
+  const { project, git, measurement, language, onMeasure, onCleaned, onRefreshGit, onRemove } = props;
   const [tab, setTab] = useState<(typeof TABS)[number]>("changes");
   const t = texts[language];
   return (
@@ -64,8 +66,12 @@ export function ProjectDetail(props: Props) {
               >
                 {t.measureAgain}
               </button>
-              <Folders measurement={measurement} language={language} />
-              <p className="notice">{t.onlyMeasures}</p>
+              <CleanPanel
+                items={[{ project, measurement }]}
+                language={language}
+                onCleaned={onCleaned}
+              />
+              <CleanupLog project={project.path} measurement={measurement} language={language} />
             </>
           ) : (
             <Repository
@@ -187,61 +193,5 @@ function GitBar({
         </p>
       )}
     </div>
-  );
-}
-
-function Folders({ measurement, language }: Pick<Props, "measurement" | "language">) {
-  const t = texts[language];
-  if (!measurement || measurement.status === "loading") return <p>{t.measuring}</p>;
-  if (measurement.status === "error") {
-    return (
-      <p>
-        <ErrorText error={measurement.error} t={t} />{" "}
-        {measurement.error.code === "notFound" && t.missingHint}
-      </p>
-    );
-  }
-  const folders = measurement.value;
-  if (folders.length === 0) return <p>{t.nothing}</p>;
-
-  const { auto, review } = totals(folders);
-  return (
-    <>
-      <dl className="summary">
-        <div>
-          <dt>{t.selectionName.auto}</dt>
-          <dd>{formatSize(auto, language)}</dd>
-        </div>
-        <div>
-          <dt>{t.selectionName.review}</dt>
-          <dd>{formatSize(review, language)}</dd>
-        </div>
-      </dl>
-      <table>
-        <thead>
-          <tr>
-            <th>{t.folder}</th>
-            <th className="number">{t.size}</th>
-            <th>{t.selection}</th>
-            <th>{t.recovery}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {folders.map((folder) => (
-            <tr key={folder.path}>
-              <td title={folder.path}>{folder.relative}</td>
-              <td className="number">{formatSize(folder.bytes, language)}</td>
-              <td>
-                <span className={`tag ${folder.selection}`}>
-                  {t.selectionName[folder.selection]}
-                </span>
-              </td>
-              <td>{t.recoveryText[folder.recovery]}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {folders.some((f) => f.unreadable > 0) && <p>{t.unreadable}</p>}
-    </>
   );
 }

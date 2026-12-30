@@ -66,20 +66,20 @@ section { flex: 1; display: flex; flex-direction: column; gap: 16px; min-height:
 .detail button { white-space: nowrap; }
 .path { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
-.summary { display: flex; gap: 32px; }
-.summary dt { color: var(--muted); }
-.summary dd { font-size: 22px; font-weight: 600; }
-
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 500; }
 td:first-child { overflow-wrap: anywhere; }
 .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tag { white-space: nowrap; }
-.tag.review { color: var(--review); }
+.tag.review, .note { color: var(--review); }
+.tag.blocked, .blocked, .failed { color: var(--danger); }
+.note, .block { display: block; }
+.note { font-size: 12px; }
+td label { display: flex; gap: 8px; align-items: baseline; }
+code { font-size: 12px; overflow-wrap: anywhere; }
 
 .empty { margin: auto; max-width: 380px; text-align: center; display: grid; gap: 8px; }
-.notice { color: var(--muted); font-size: 12px; }
 .error {
   display: flex;
   justify-content: space-between;
@@ -131,3 +131,21 @@ nav button[aria-current="true"] { border-color: var(--accent); color: inherit; f
 .diff .removed { background: var(--removed-back); color: var(--danger); }
 .diff .hunk { color: var(--accent); }
 .diff .meta { color: var(--muted); }
+
+h3 { margin: 0 0 4px; font-size: 14px; }
+.clean-bar {
+  position: sticky;
+  bottom: -20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  background: var(--background);
+  border-top: 1px solid var(--border);
+}
+button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+aside footer button[aria-current="true"] { border-color: var(--accent); }
+.row { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
+fieldset { border: 0; margin: 0; padding: 0; }
+summary { cursor: pointer; }
+dialog footer { align-items: center; }

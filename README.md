@@ -4,14 +4,25 @@ Aplicación de escritorio para Windows y Linux que reúne tus proyectos de Unity
 
 ## Estado
 
-Etapa 2 de 5. La aplicación ya permite:
+Etapa 3 de 5. La aplicación ya permite:
 
-- Agregar proyectos, reconocer su tipo y medir cuánto espacio se podría liberar.
+- Agregar proyectos, reconocer su tipo y medir cuánto espacio se puede liberar.
 - Ver la rama, los cambios sin commit, las diferencias, el historial y los commits sin subir o sin bajar.
+- Borrar carpetas regenerables de uno o varios proyectos, a la papelera o de forma definitiva.
 
-**Esta versión no borra ningún archivo ni hace commits.** Lo único que cambia en un repositorio es lo que git sabe del servidor, al pulsar «Consultar servidor».
+Todavía no hace commits ni sube cambios. Es una versión de prueba: úsala primero con copias de tus proyectos.
 
-El tamaño que se muestra es una estimación. Todavía no se comprueba si git rastrea archivos dentro de una carpeta regenerable; esa comprobación llega antes que el borrado.
+## Qué impide borrar una carpeta
+
+La aplicación comprueba cada carpeta al medirla y otra vez justo antes de borrarla. La bloquea si:
+
+- git guarda archivos de esa carpeta, o git no pudo comprobarla;
+- contiene otro repositorio;
+- es resultado de una compilación y contiene claves, bases de datos o archivos `.env`;
+- no se pudo leer todo su contenido;
+- Unity o Unreal están abiertos.
+
+Si el proyecto no usa git, o la carpeta falta en `.gitignore`, aparece sin marcar para que la revises.
 
 ## Desarrollo
 
@@ -33,7 +44,10 @@ npm run tauri build    # crea los instaladores
 | `src-tauri/src/rules.rs` | Carpetas regenerables de cada tipo |
 | `src-tauri/src/measure.rs` | Mide carpetas sin seguir enlaces |
 | `src-tauri/src/git.rs` | Lee el estado de los repositorios |
-| `src-tauri/src/store.rs` | Guarda la lista y los ajustes |
+| `src-tauri/src/safety.rs` | Decide si una carpeta se puede borrar |
+| `src-tauri/src/clean.rs` | Comprueba de nuevo y borra |
+| `src-tauri/src/trash.rs` | Papelera de Windows y Linux |
+| `src-tauri/src/store.rs` | Guarda la lista, los ajustes y el registro de limpieza |
 | `src/` | Interfaz en React |
 | `src/i18n.ts` | Textos en español e inglés |
 | `e2e/smoke.mjs` | Prueba la aplicación compilada en Windows y Linux |

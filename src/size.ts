@@ -14,12 +14,11 @@ export function formatSize(bytes: number, language: Language): string {
   return `${value.toLocaleString(language, { maximumFractionDigits: digits })} ${UNITS[unit]}`;
 }
 
-/** Suma por ruta: dos proyectos de la lista pueden compartir una carpeta. */
-export function totals(folders: Folder[]): { auto: number; review: number } {
-  const unique = new Map(folders.map((f) => [f.path, f]));
-  const result = { auto: 0, review: 0 };
-  for (const folder of unique.values()) {
-    result[folder.selection] += folder.bytes;
-  }
-  return result;
+/**
+ * Suma lo que se puede borrar. Cuenta cada ruta una vez, porque dos proyectos
+ * de la lista pueden compartir una carpeta.
+ */
+export function sum(folders: Folder[]): number {
+  const unique = new Map(folders.filter((f) => !f.blocker).map((f) => [f.path, f.bytes]));
+  return [...unique.values()].reduce((total, bytes) => total + bytes, 0);
 }

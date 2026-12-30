@@ -1,5 +1,6 @@
 //! Árbol de archivos temporal para las pruebas.
 
+use crate::git::GitError;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -40,4 +41,31 @@ impl Tree {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, vec![0; bytes]).unwrap();
     }
+
+    pub fn text(&self, relative: &str, text: &str) {
+        self.file(relative, 0);
+        fs::write(self.path(relative), text).unwrap();
+    }
+}
+
+/// Ejecuta git con una identidad propia: la máquina puede no tener ninguna.
+pub fn try_git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
+    let config = [
+        "-c",
+        "user.name=Prueba",
+        "-c",
+        "user.email=prueba@example.com",
+        "-c",
+        "commit.gpgsign=false",
+    ];
+    crate::git::run(dir, &[&config, args].concat())
+}
+
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    try_git(dir, args).unwrap()
+}
+
+pub fn commit_all(dir: &Path, message: &str) {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", message]);
 }

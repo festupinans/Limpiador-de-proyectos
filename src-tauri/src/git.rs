@@ -176,7 +176,7 @@ fn execute(dir: &Path, args: &[&str], limit: usize, timeout: Duration) -> Result
     })
 }
 
-fn run(dir: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<String> {
     let out = execute(dir, args, usize::MAX, LOCAL_TIMEOUT)?;
     if out.code == Some(0) {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -295,6 +295,41 @@ fn last_fetch(root: &Path) -> Option<u64> {
     let modified = fs::metadata(root.join(file.trim_end())).ok()?.modified();
     let elapsed = modified.ok()?.duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(elapsed.as_millis()).ok()
+}
+
+/// Relación de una carpeta con el repositorio que la contiene.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FolderUse {
+    /// Un archivo de la carpeta que git guarda, si hay alguno.
+    pub tracked: Option<String>,
+    /// Tiene archivos nuevos que `.gitignore` no excluye.
+    pub not_ignored: bool,
+}
+
+/// Pregunta desde la carpeta superior, para usar el repositorio más cercano.
+pub fn folder_use(folder: &Path) -> Result<FolderUse> {
+    let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else {
+        return Err(GitError::NotARepository);
+    };
+    root(parent)?;
+    let spec = format!(":(literal){}", name.to_string_lossy());
+    let first = |options: &[&str]| -> Result<Option<String>> {
+        let args = [&["ls-files", "-z"], options, &["--", &spec]].concat();
+        let out = execute(parent, &args, 4096, LOCAL_TIMEOUT)?;
+        if out.code != Some(0) {
+            return Err(GitError::Failed(out.stderr));
+        }
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        Ok(text
+            .split('\0')
+            .next()
+            .filter(|f| !f.is_empty())
+            .map(str::to_string))
+    };
+    Ok(FolderUse {
+        tracked: first(&["--cached"])?,
+        not_ignored: first(&["--others", "--exclude-standard", "--directory"])?.is_some(),
+    })
 }
 
 /// Diferencias de un archivo respecto al último commit.
@@ -422,29 +457,7 @@ pub fn fetch(project: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Tree;
-
-    /// Ejecuta git con una identidad propia: la máquina puede no tener ninguna.
-    fn try_git(dir: &Path, args: &[&str]) -> Result<String> {
-        let config = [
-            "-c",
-            "user.name=Prueba",
-            "-c",
-            "user.email=prueba@example.com",
-            "-c",
-            "commit.gpgsign=false",
-        ];
-        run(dir, &[&config, args].concat())
-    }
-
-    fn git(dir: &Path, args: &[&str]) -> String {
-        try_git(dir, args).unwrap()
-    }
-
-    fn commit(dir: &Path, message: &str) {
-        git(dir, &["add", "-A"]);
-        git(dir, &["commit", "-q", "-m", message]);
-    }
+    use crate::testing::{Tree, commit_all as commit, git, try_git};
 
     fn write(dir: &Path, name: &str, text: &str) {
         fs::write(dir.join(name), text).unwrap();

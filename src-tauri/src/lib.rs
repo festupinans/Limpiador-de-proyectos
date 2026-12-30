@@ -1,20 +1,25 @@
+mod clean;
 mod detect;
 mod git;
 mod measure;
 mod rules;
+mod safety;
 mod store;
 #[cfg(test)]
 mod testing;
+mod trash;
 
 use detect::Found;
 use git::GitError;
 use measure::Size;
 use rules::{Recovery, Selection};
+use safety::{Blocker, Warning};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use store::{Language, Project, Store};
-use tauri::{Manager, State};
+use std::time::{SystemTime, UNIX_EPOCH};
+use store::{Language, LogEntry, Project, Store};
+use tauri::{AppHandle, Manager, State};
 
 type AppStore = Mutex<Store>;
 
@@ -64,6 +69,8 @@ struct Folder {
     relative: PathBuf,
     selection: Selection,
     recovery: Recovery,
+    blocker: Option<Blocker>,
+    warnings: Vec<Warning>,
     #[serde(flatten)]
     size: Size,
 }
@@ -117,16 +124,21 @@ fn read_project(path: &Path) -> Result<Project, AppError> {
 fn measure_folders(project: &Project) -> Vec<Folder> {
     let mut folders: Vec<Folder> = rules::candidates(&project.path, project.kind)
         .into_iter()
-        .map(|c| Folder {
-            relative: c
-                .path
-                .strip_prefix(&project.path)
-                .unwrap_or(&c.path)
-                .to_path_buf(),
-            size: measure::measure(&c.path),
-            path: c.path,
-            selection: c.selection,
-            recovery: c.recovery,
+        .map(|c| {
+            let report = safety::inspect(&project.path, &c);
+            Folder {
+                relative: c
+                    .path
+                    .strip_prefix(&project.path)
+                    .unwrap_or(&c.path)
+                    .to_path_buf(),
+                size: measure::measure(&c.path),
+                selection: report.selection(c.selection),
+                blocker: report.blocker,
+                warnings: report.warnings,
+                recovery: c.recovery,
+                path: c.path,
+            }
         })
         .collect();
     folders.sort_by_key(|f| std::cmp::Reverse(f.size.bytes));
@@ -215,6 +227,56 @@ async fn measure_project(
     on_project(store, path, |p| Ok(measure_folders(p))).await
 }
 
+/// Borra carpetas de un proyecto y registra cada una.
+#[tauri::command]
+async fn clean_folders(
+    path: PathBuf,
+    folders: Vec<PathBuf>,
+    permanent: bool,
+    app: AppHandle,
+    store: State<'_, AppStore>,
+) -> Result<Vec<clean::Cleaned>, AppError> {
+    on_project(store, path, move |project| {
+        let store = app.state::<AppStore>();
+        let remove = if permanent {
+            clean::delete
+        } else {
+            trash::trash
+        };
+        let mut unsaved = None;
+        let results = clean::clean(project, &folders, remove, |folder, bytes| {
+            let entry = LogEntry {
+                date: now(),
+                project: project.path.clone(),
+                folder: folder.to_path_buf(),
+                bytes,
+                permanent,
+            };
+            unsaved = save(&mut lock(&store), |data| data.record(entry)).err();
+        });
+        // La carpeta ya se borró: el fallo del registro no debe ocultar el resultado.
+        if let Some(e) = unsaved {
+            eprintln!("No se pudo guardar el registro: {e:?}");
+        }
+        Ok(results)
+    })
+    .await
+}
+
+/// Carpetas borradas de un proyecto, primero las más recientes.
+#[tauri::command(async)]
+fn cleanup_log(path: PathBuf, store: State<AppStore>) -> Vec<LogEntry> {
+    let store = lock(&store);
+    let entries = store.data.log.iter().rev();
+    entries.filter(|e| e.project == path).cloned().collect()
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 #[tauri::command]
 async fn git_status(path: PathBuf, store: State<'_, AppStore>) -> Result<git::Status, AppError> {
     on_project(store, path, |p| Ok(git::status(&p.path)?)).await
@@ -266,6 +328,8 @@ pub fn run() {
             set_language,
             discover_projects,
             measure_project,
+            clean_folders,
+            cleanup_log,
             git_status,
             git_fetch,
             git_history,

@@ -21,11 +21,35 @@ pub struct Project {
     pub kind: ProjectKind,
 }
 
+/// Una carpeta que la aplicación borró.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogEntry {
+    /// Milisegundos desde 1970.
+    pub date: u64,
+    pub project: PathBuf,
+    pub folder: PathBuf,
+    pub bytes: u64,
+    /// Falso si se envió a la papelera.
+    pub permanent: bool,
+}
+
+const MAX_LOG: usize = 1000;
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Data {
     pub language: Language,
     pub projects: Vec<Project>,
+    /// De la más antigua a la más reciente.
+    pub log: Vec<LogEntry>,
+}
+
+impl Data {
+    pub fn record(&mut self, entry: LogEntry) {
+        self.log.push(entry);
+        let excess = self.log.len().saturating_sub(MAX_LOG);
+        self.log.drain(..excess);
+    }
 }
 
 pub struct Store {

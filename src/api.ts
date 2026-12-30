@@ -33,14 +33,53 @@ export interface Found {
   kind: Kind;
 }
 
+export type BlockerCode =
+  | "tracked"
+  | "protected"
+  | "repository"
+  | "gitFailed"
+  | "unreadable"
+  | "notRegenerable"
+  | "inUse"
+  | "programsUnknown";
+
+/** Motivo que impide borrar; `detail` es el archivo o el programa. */
+export interface Blocker {
+  code: BlockerCode;
+  detail?: string;
+}
+
+export type WarningCode = "noGit" | "notIgnored" | "containsEnv";
+
+export interface Warning {
+  code: WarningCode;
+  detail?: string;
+}
+
 export interface Folder {
   path: string;
   relative: string;
   selection: Selection;
   recovery: Recovery;
+  blocker: Blocker | null;
+  warnings: Warning[];
   bytes: number;
   files: number;
   unreadable: number;
+}
+
+export type Cleaned = { path: string; relative: string } & (
+  | { status: "removed"; bytes: number }
+  | { status: "blocked"; blocker: Blocker }
+  | { status: "failed"; detail: string }
+);
+
+export interface LogEntry {
+  date: number;
+  project: string;
+  folder: string;
+  bytes: number;
+  permanent: boolean;
 }
 
 export type Change = "added" | "modified" | "deleted" | "renamed" | "conflicted" | "untracked";
@@ -107,6 +146,9 @@ export const setLanguage = (language: Language) => invoke<void>("set_language", 
 export const discoverProjects = (root: string) => invoke<Found[]>("discover_projects", { root });
 export const measureProject = (path: string) => invoke<Folder[]>("measure_project", { path });
 
+export const cleanFolders = (path: string, folders: string[], permanent: boolean) =>
+  invoke<Cleaned[]>("clean_folders", { path, folders, permanent });
+export const cleanupLog = (path: string) => invoke<LogEntry[]>("cleanup_log", { path });
 export const gitStatus = (path: string) => invoke<GitStatus>("git_status", { path });
 export const gitFetch = (path: string) => invoke<void>("git_fetch", { path });
 export const gitHistory = (path: string) => invoke<Commit[]>("git_history", { path });

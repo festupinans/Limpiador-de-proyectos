@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import type { AppError, Folder, Found, GitStatus, Language, Loadable, Project } from "./api";
+import { CleanPanel } from "./CleanPanel";
 import { ErrorText } from "./ErrorText";
 import { FoundDialog } from "./FoundDialog";
 import { gitSummary } from "./gitSummary";
 import { texts } from "./i18n";
 import { ProjectDetail } from "./ProjectDetail";
-import { formatSize, totals } from "./size";
+import { formatSize, sum } from "./size";
 
 export function App() {
   const [language, setLanguage] = useState<Language>("es");
@@ -14,6 +15,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [measurements, setMeasurements] = useState<Record<string, Loadable<Folder[]>>>({});
   const [statuses, setStatuses] = useState<Record<string, Loadable<GitStatus>>>({});
+  const [cleaningMany, setCleaningMany] = useState(false);
   const [found, setFound] = useState<Found[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
@@ -82,6 +84,16 @@ export function App() {
     return () => window.removeEventListener("focus", refresh);
   }, [projects, refreshGit]);
 
+  const select = (path: string) => {
+    setSelected(path);
+    setCleaningMany(false);
+  };
+
+  const afterClean = (path: string) => {
+    void measure(path);
+    void refreshGit(path);
+  };
+
   const add = (paths: string[]) =>
     run(async () => {
       const known = new Set(projects?.map((p) => p.path));
@@ -89,7 +101,7 @@ export function App() {
       setProjects(state.projects);
       setFound(null);
       const added = state.projects.find((p) => !known.has(p.path));
-      if (added) setSelected(added.path);
+      if (added) select(added.path);
     });
 
   const pickAndAdd = () =>
@@ -126,16 +138,13 @@ export function App() {
 
   const current = projects.find((p) => p.path === selected) ?? projects[0];
   const listed = projects.map((p) => measurements[p.path]);
-  const total = totals(listed.flatMap((m) => (m?.status === "ready" ? m.value : [])));
+  const total = sum(listed.flatMap((m) => (m?.status === "ready" ? m.value : [])));
   const measuring = listed.some((m) => m?.status === "loading");
 
   const sizeLabel = (project: Project) => {
     const m = measurements[project.path];
     if (!project.exists) return t.missing;
-    if (m?.status === "ready") {
-      const { auto, review } = totals(m.value);
-      return formatSize(auto + review, language);
-    }
+    if (m?.status === "ready") return formatSize(sum(m.value), language);
     return m?.status === "error" ? t.error[m.error.code] : t.measuring;
   };
 
@@ -158,9 +167,9 @@ export function App() {
             <li key={project.path}>
               <button
                 className="project"
-                aria-current={project === current}
+                aria-current={project === current && !cleaningMany}
                 title={project.path}
-                onClick={() => setSelected(project.path)}
+                onClick={() => select(project.path)}
               >
                 <strong>{project.name}</strong>
                 <span>
@@ -176,10 +185,15 @@ export function App() {
             <p className="total">
               {t.total}
               <strong>
-                {formatSize(total.auto + total.review, language)}
+                {formatSize(total, language)}
                 {measuring && "…"}
               </strong>
             </p>
+          )}
+          {projects.length > 1 && (
+            <button aria-current={cleaningMany} onClick={() => setCleaningMany(true)}>
+              {t.cleanMany}
+            </button>
           )}
           <button className="primary" onClick={pickAndAdd}>
             {t.addFolder}
@@ -196,7 +210,20 @@ export function App() {
             <button onClick={() => setError(null)}>{t.close}</button>
           </p>
         )}
-        {current ? (
+        {cleaningMany && projects.length > 1 ? (
+          <section>
+            <h2>{t.cleanMany}</h2>
+            <p className="muted">{t.cleanManyHint}</p>
+            <CleanPanel
+              showNames
+              items={projects
+                .filter((p) => p.exists)
+                .map((project) => ({ project, measurement: measurements[project.path] }))}
+              language={language}
+              onCleaned={afterClean}
+            />
+          </section>
+        ) : current ? (
           <ProjectDetail
             key={current.path}
             project={current}
@@ -204,6 +231,7 @@ export function App() {
             measurement={measurements[current.path]}
             language={language}
             onMeasure={() => measure(current.path)}
+            onCleaned={afterClean}
             onRefreshGit={() => refreshGit(current.path)}
             onRemove={() => remove(current.path)}
           />

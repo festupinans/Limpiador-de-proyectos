@@ -1,4 +1,5 @@
-// Abre la aplicación compilada y comprueba que mide proyectos y lee git.
+// Abre la aplicación compilada y comprueba que mide proyectos, lee git
+// y borra solo lo que debe. Deja una carpeta `node_modules` en la papelera.
 // Uso: node e2e/smoke.mjs <ejecutable> [carpeta para las capturas]
 // En Linux controla la ventana con tauri-driver. En Windows se conecta
 // directamente a WebView2 por su puerto de depuración.
@@ -42,6 +43,7 @@ git(".", "clone", "-q", path.join(temp, "servidor"), "tienda");
 write("tienda/package.json", "{}\n");
 write("tienda/package-lock.json", "{}\n");
 write("tienda/.gitignore", "node_modules\n");
+write("tienda/dist/publicado.js", "guardado en git\n");
 write("tienda/node_modules/lib/index.js", Buffer.alloc(3 * MB));
 git("tienda", "checkout", "-q", "-B", "main");
 git("tienda", "add", "-A");
@@ -102,6 +104,29 @@ const click = (text) =>
       text,
     ),
   );
+const check = (label) =>
+  until(`marcar «${label}»`, () =>
+    window.script(
+      `const l = [...document.querySelectorAll("label")].find((l) => l.innerText.includes(arguments[0]));
+       const input = l?.querySelector("input");
+       if (!input || input.disabled) return false;
+       if (!input.checked) input.click();
+       return true;`,
+      label,
+    ),
+  );
+const exists = (relative) => fs.existsSync(path.join(temp, relative));
+function expect(label, value) {
+  if (!value) throw new Error(`No se cumplió: ${label}`);
+  console.log(`ok  ${label}`);
+}
+/** Nombres de lo que hay en la papelera del sistema. */
+function trashed() {
+  if (!windows) return fs.readdirSync(path.join(dataRoot, "Trash", "files"));
+  const command =
+    "(New-Object -ComObject Shell.Application).Namespace(10).Items() | % { $_.ExtendedProperty('System.Recycle.DeletedFrom') + '\\' + $_.Name }";
+  return String(execFileSync("powershell", ["-NoProfile", "-Command", command])).split(/\r?\n/);
+}
 async function shot(name) {
   fs.mkdirSync(shots, { recursive: true });
   const image = await window.screenshot();
@@ -136,6 +161,41 @@ try {
   await click("mundo");
   await click("Limpieza");
   await shows("Intermediate");
+
+  // Un proyecto, a la papelera. `dist` está en git y no se puede marcar.
+  await click("tienda");
+  await click("Limpieza");
+  await shows("git guarda archivos de esta carpeta");
+  await click("Revisar y borrar");
+  await shows("¿Borrar estas carpetas?");
+  await shot("confirmar");
+  expect("nada se borra antes de confirmar", exists("tienda/node_modules/lib/index.js"));
+  await click("Enviar a la papelera (");
+  await shows("3 MB en la papelera");
+  await shot("resultado");
+  expect("node_modules ya no está", !exists("tienda/node_modules"));
+  expect("dist sigue en su sitio", exists("tienda/dist/publicado.js"));
+  expect(
+    "node_modules está en la papelera",
+    trashed().some((name) => name.includes("node_modules")),
+  );
+  await click("Cerrar");
+  await shows("Registro de limpieza (1)");
+
+  // Varios proyectos, de forma definitiva. Sin git, nada viene marcado.
+  await click("Limpiar varios");
+  await shows("0 B seleccionados");
+  await check("Library");
+  await check("Intermediate");
+  await shot("varios");
+  await click("Revisar y borrar");
+  await check("Borrar definitivamente");
+  await click("Borrar definitivamente (");
+  await shows("10 MB liberados");
+  expect("Library ya no está", !exists("carreras/Library"));
+  expect("Intermediate ya no está", !exists("mundo/Intermediate"));
+  expect("los recursos siguen", exists("carreras/Assets/escena.unity"));
+  expect("el proyecto de Unreal sigue", exists("mundo/Mundo.uproject"));
   console.log("Todo correcto");
 } catch (e) {
   console.error(e);

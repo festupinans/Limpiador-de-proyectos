@@ -1,0 +1,174 @@
+import { useState } from "react";
+import type { Folder, Language, Loadable, Project } from "./api";
+import { CleanDialog, type CleanRequest } from "./CleanDialog";
+import { ErrorText } from "./ErrorText";
+import { texts } from "./i18n";
+import { formatSize, sum } from "./size";
+
+export interface CleanItem {
+  project: Project;
+  measurement: Loadable<Folder[]> | undefined;
+}
+
+interface Props {
+  items: CleanItem[];
+  language: Language;
+  /** Muestra el nombre de cada proyecto; sobra cuando solo hay uno. */
+  showNames?: boolean;
+  onCleaned: (path: string) => void;
+}
+
+/** Lista de carpetas con casillas y el botón para revisar y borrar. */
+export function CleanPanel({ items, language, showNames, onCleaned }: Props) {
+  // Solo guarda lo que el usuario cambió: el resto sigue la selección propuesta.
+  const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
+  const [request, setRequest] = useState<CleanRequest[] | null>(null);
+  const t = texts[language];
+
+  const isChosen = (f: Folder) => !f.blocker && (changed[f.path] ?? f.selection === "auto");
+  const chosen = items
+    .map(({ project, measurement }) => ({
+      project,
+      folders: measurement?.status === "ready" ? measurement.value.filter(isChosen) : [],
+    }))
+    .filter(({ folders }) => folders.length > 0);
+  const bytes = sum(chosen.flatMap(({ folders }) => folders));
+
+  return (
+    <>
+      {items.map(({ project, measurement }) => (
+        <div key={project.path} className="clean-item">
+          {showNames && (
+            <h3>
+              {project.name} <span className="muted">{t.kind[project.kind]}</span>
+            </h3>
+          )}
+          <Folders
+            measurement={measurement}
+            language={language}
+            isChosen={isChosen}
+            onToggle={(f) => setChanged({ ...changed, [f.path]: !isChosen(f) })}
+          />
+        </div>
+      ))}
+      <div className="clean-bar">
+        <strong>
+          {formatSize(bytes, language)} {t.selected}
+        </strong>
+        <button
+          className="primary"
+          disabled={chosen.length === 0}
+          onClick={() => setRequest(chosen)}
+        >
+          {t.review}
+        </button>
+      </div>
+      {request && (
+        <CleanDialog
+          request={request}
+          language={language}
+          onCleaned={onCleaned}
+          onClose={() => {
+            setRequest(null);
+            setChanged({});
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+interface FoldersProps {
+  measurement: Loadable<Folder[]> | undefined;
+  language: Language;
+  isChosen: (folder: Folder) => boolean;
+  onToggle: (folder: Folder) => void;
+}
+
+function Folders({ measurement, language, isChosen, onToggle }: FoldersProps) {
+  const t = texts[language];
+  if (!measurement || measurement.status === "loading") return <p>{t.measuring}</p>;
+  if (measurement.status === "error") {
+    return (
+      <p>
+        <ErrorText error={measurement.error} t={t} />{" "}
+        {measurement.error.code === "notFound" && t.missingHint}
+      </p>
+    );
+  }
+  const folders = measurement.value;
+  if (folders.length === 0) return <p>{t.nothing}</p>;
+  return (
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th>{t.folder}</th>
+            <th className="number">{t.size}</th>
+            <th>{t.selection}</th>
+            <th>{t.recovery}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {folders.map((folder) => (
+            <tr key={folder.path}>
+              <td title={folder.path}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isChosen(folder)}
+                    disabled={folder.blocker !== null}
+                    onChange={() => onToggle(folder)}
+                  />
+                  {folder.relative}
+                </label>
+              </td>
+              <td className="number">{formatSize(folder.bytes, language)}</td>
+              <td>
+                <span className={`tag ${folder.blocker ? "blocked" : folder.selection}`}>
+                  {folder.blocker ? t.blocked : t.selectionName[folder.selection]}
+                </span>
+              </td>
+              <td>
+                {folder.blocker ? (
+                  <Reason reason={folder.blocker} names={t.blocker} />
+                ) : (
+                  t.recoveryText[folder.recovery]
+                )}
+                {!folder.blocker &&
+                  folder.warnings.map((w) => (
+                    <span key={w.code} className="note">
+                      <Reason reason={w} names={t.warning} />
+                    </span>
+                  ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {folders.some((f) => f.unreadable > 0) && <p>{t.unreadable}</p>}
+    </>
+  );
+}
+
+/** Motivo traducido, seguido del archivo o programa al que se refiere. */
+export function Reason<Code extends string>({
+  reason,
+  names,
+}: {
+  reason: { code: Code; detail?: string };
+  names: Record<Code, string>;
+}) {
+  return (
+    <>
+      {names[reason.code]}
+      {reason.detail && (
+        <>
+          {" "}
+          <code>{reason.detail}</code>
+        </>
+      )}
+    </>
+  );
+}
+
