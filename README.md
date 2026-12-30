@@ -4,7 +4,7 @@ Aplicación de escritorio para Windows y Linux que reúne tus proyectos de Unity
 
 ## Estado
 
-Etapas 4 y 5 en curso. La aplicación ya permite:
+Las cinco etapas del plan están programadas. La aplicación permite:
 
 - Agregar proyectos, reconocer su tipo y medir cuánto espacio se puede liberar.
 - Ver la rama, los cambios sin commit, las diferencias, el historial y los commits sin subir o sin bajar.
@@ -13,7 +13,12 @@ Etapas 4 y 5 en curso. La aplicación ya permite:
 - Hacer commit de los archivos elegidos, subir, bajar y cambiar o crear ramas.
 - Iniciar sesión con Google, de forma opcional. Solo se guardan el nombre y el correo.
 
-El inicio de sesión solo aparece en los instaladores compilados con el secreto de cliente de Google. Es una versión de prueba: úsala primero con copias de tus proyectos.
+El inicio de sesión solo aparece en los instaladores compilados con el secreto de cliente de Google.
+
+Es una versión de prueba: úsala primero con copias de tus proyectos. Antes de publicarla falta:
+
+- probarla con proyectos reales, con GitHub y GitLab, y con una cuenta de Google;
+- firmar el instalador de Windows, que por ahora puede mostrar un aviso.
 
 ## Qué impide borrar una carpeta
 
