@@ -102,7 +102,7 @@ const shows = (text) =>
 const click = (text) =>
   until(`clic en «${text}»`, () =>
     window.script(
-      `const b = [...document.querySelectorAll("button")].find((b) => !b.disabled && b.innerText.includes(arguments[0]));
+      `const b = [...document.querySelectorAll("button")].find((b) => !b.disabled && b.textContent.includes(arguments[0]));
        b?.click();
        return Boolean(b);`,
       text,

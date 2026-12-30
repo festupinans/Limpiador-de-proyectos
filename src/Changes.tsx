@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { gitFileDiff, type ChangedFile, type GitStatus } from "./api";
 import { isNestedRepository, maybeSecret } from "./commitFiles";
 import { DiffView } from "./DiffView";
+import { FileName } from "./FileName";
 import type { Texts } from "./i18n";
 import type { GitAction } from "./Repository";
 
@@ -76,8 +77,7 @@ export function Changes({ project, git, draft, busy, t, onDraft, onCommit }: Pro
                 title={f.path}
                 onClick={() => setSelected(f.path)}
               >
-                <span className="name">{f.from ? `${f.from} → ${f.path}` : f.path}</span>
-                <span className={`change ${f.change}`}>{t.change[f.change]}</span>
+                <FileName file={f} git={git} project={project} t={t} />
                 {maybeSecret(f) && <span className="note">{t.secretHint}</span>}
                 {isNestedRepository(f) && <span className="note">{t.nestedHint}</span>}
               </button>
