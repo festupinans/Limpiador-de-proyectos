@@ -69,6 +69,14 @@ fn clean_one(
     if let Some(blocker) = safety::inspect(&project.path, &candidate).blocker {
         return blocked(blocker);
     }
+    remove_folder(folder, bytes, remove)
+}
+
+pub fn remove_folder(
+    folder: &Path,
+    bytes: u64,
+    remove: impl Fn(&Path) -> Result<(), String>,
+) -> Outcome {
     match remove(folder) {
         Ok(()) if !folder.exists() => Outcome::Removed { bytes },
         Ok(()) => Outcome::Failed {

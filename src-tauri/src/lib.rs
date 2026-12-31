@@ -1,11 +1,15 @@
 mod actions;
+mod caches;
 mod clean;
 mod detect;
 mod git;
 mod login;
 mod measure;
+mod merge;
+mod remote;
 mod rules;
 mod safety;
+mod schedule;
 mod store;
 #[cfg(test)]
 mod testing;
@@ -17,13 +21,14 @@ use login::{Account, LoginError};
 use measure::Size;
 use rules::{Recovery, Selection};
 use safety::{Blocker, Warning};
+use schedule::AutoClean;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use store::{Language, LogEntry, Project, Rule, Sort, Store, Theme};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 type AppStore = Mutex<Store>;
@@ -31,6 +36,10 @@ type AppStore = Mutex<Store>;
 /// Número del último intento de iniciar sesión. Al cambiar, el anterior termina.
 #[derive(Default)]
 struct LoginAttempt(AtomicU32);
+
+/// Bytes de la limpieza automática que la interfaz aún no ha mostrado.
+#[derive(Default)]
+struct AutoCleaned(AtomicU64);
 
 /// Errores que la interfaz traduce al idioma elegido.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -52,6 +61,9 @@ enum AppError {
     GitUnfinished,
     BranchName,
     BranchExists,
+    RemoteUrl,
+    FolderExists(String),
+    GitMarkers(String),
     Trash(String),
     Git(String),
     LoginCancelled,
@@ -85,6 +97,9 @@ impl From<GitError> for AppError {
             GitError::Unfinished => Self::GitUnfinished,
             GitError::BranchName => Self::BranchName,
             GitError::BranchExists => Self::BranchExists,
+            GitError::RemoteUrl => Self::RemoteUrl,
+            GitError::FolderExists(path) => Self::FolderExists(path),
+            GitError::Markers(path) => Self::GitMarkers(path),
             GitError::Trash(detail) => Self::Trash(detail),
             GitError::Failed(detail) => Self::Git(detail),
         }
@@ -106,6 +121,7 @@ struct AppState {
     theme: Theme,
     sort: Sort,
     permanent: bool,
+    auto_clean: AutoClean,
     account: Option<Account>,
     /// Falso si esta compilación no tiene los datos de Google.
     can_log_in: bool,
@@ -136,6 +152,7 @@ fn view(store: &Store) -> AppState {
         theme: store.data.theme,
         sort: store.data.sort,
         permanent: store.data.permanent,
+        auto_clean: store.data.auto_clean,
         account: store.data.account.clone(),
         can_log_in: login::google().is_some(),
         projects: store
@@ -274,6 +291,15 @@ fn set_permanent(permanent: bool, store: State<AppStore>) -> Result<(), AppError
     save(&mut lock(&store), |data| data.permanent = permanent)
 }
 
+/// Al activarla empieza a contar desde ahora: no borra nada en ese momento.
+#[tauri::command(async)]
+fn set_auto_clean(auto_clean: AutoClean, store: State<AppStore>) -> Result<(), AppError> {
+    save(&mut lock(&store), |data| {
+        data.auto_clean = auto_clean;
+        data.last_auto_clean = now();
+    })
+}
+
 /// Guarda qué hacer siempre con una carpeta. Sin `rule`, decide la aplicación.
 #[tauri::command(async)]
 fn set_rule(
@@ -394,28 +420,145 @@ async fn clean_folders(
     store: State<'_, AppStore>,
 ) -> Result<Vec<clean::Cleaned>, AppError> {
     on_project(store, path, move |project| {
-        let store = app.state::<AppStore>();
-        let remove = if permanent {
-            clean::delete
-        } else {
-            trash::trash
+        Ok(clean_and_record(&app, project, &folders, permanent))
+    })
+    .await
+}
+
+fn remover(permanent: bool) -> fn(&Path) -> Result<(), String> {
+    if permanent {
+        clean::delete
+    } else {
+        trash::trash
+    }
+}
+
+fn clean_and_record(
+    app: &AppHandle,
+    project: &Project,
+    folders: &[PathBuf],
+    permanent: bool,
+) -> Vec<clean::Cleaned> {
+    clean::clean(project, folders, remover(permanent), |folder, bytes| {
+        record(app, &project.path, folder, bytes, permanent);
+    })
+}
+
+fn record(app: &AppHandle, project: &Path, folder: &Path, bytes: u64, permanent: bool) {
+    let entry = LogEntry {
+        date: now(),
+        project: project.to_path_buf(),
+        folder: folder.to_path_buf(),
+        bytes,
+        permanent,
+    };
+    let store = app.state::<AppStore>();
+    // La carpeta ya se borró: el fallo del registro no debe ocultar el resultado.
+    if let Err(e) = save(&mut lock(&store), |data| data.record(entry)) {
+        eprintln!("No se pudo guardar el registro: {e:?}");
+    }
+}
+
+/// Cada hora comprueba si toca la limpieza automática, que usa la papelera.
+fn auto_clean_loop(app: &AppHandle) {
+    loop {
+        let targets = {
+            let store = app.state::<AppStore>();
+            let mut store = lock(&store);
+            let due = schedule::is_due(&store.data, now());
+            // Se anota antes de borrar: si algo falla, no se repite sin parar.
+            let saved = due && save(&mut store, |data| data.last_auto_clean = now()).is_ok();
+            if saved {
+                schedule::targets(&store.data)
+            } else {
+                Vec::new()
+            }
         };
-        let mut unsaved = None;
-        let results = clean::clean(project, &folders, remove, |folder, bytes| {
-            let entry = LogEntry {
-                date: now(),
-                project: project.path.clone(),
-                folder: folder.to_path_buf(),
-                bytes,
-                permanent,
-            };
-            unsaved = save(&mut lock(&store), |data| data.record(entry)).err();
-        });
-        // La carpeta ya se borró: el fallo del registro no debe ocultar el resultado.
-        if let Some(e) = unsaved {
-            eprintln!("No se pudo guardar el registro: {e:?}");
+        let mut bytes = 0;
+        for (project, folders) in targets {
+            for cleaned in clean_and_record(app, &project, &folders, false) {
+                if let clean::Outcome::Removed { bytes: freed } = cleaned.outcome {
+                    bytes += freed;
+                }
+            }
         }
-        Ok(results)
+        if bytes > 0 {
+            app.state::<AutoCleaned>()
+                .0
+                .fetch_add(bytes, Ordering::SeqCst);
+            let _ = app.emit("auto-cleaned", ());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(60 * 60));
+    }
+}
+
+/// Entrega una sola vez lo que liberó la limpieza automática. La interfaz lo pide
+/// al empezar, porque puede terminar antes de que exista la ventana.
+#[tauri::command(async)]
+fn auto_cleaned(pending: State<AutoCleaned>) -> u64 {
+    pending.0.swap(0, Ordering::SeqCst)
+}
+
+/// Nombre con el que el registro guarda las cachés, que no son un proyecto.
+const CACHES: &str = "caches";
+
+fn places(app: &AppHandle) -> Result<caches::Places, AppError> {
+    let path = app.path();
+    let read = || {
+        Ok(caches::Places {
+            home: path.home_dir()?,
+            cache: path.cache_dir()?,
+            local_data: path.local_data_dir()?,
+            config: path.config_dir()?,
+        })
+    };
+    read().map_err(|e: tauri::Error| AppError::Internal(e.to_string()))
+}
+
+#[tauri::command]
+async fn measure_caches(app: AppHandle) -> Result<Vec<Folder>, AppError> {
+    blocking(move || {
+        let mut folders: Vec<_> = caches::find(&places(&app)?)
+            .into_iter()
+            .map(|cache| Folder {
+                size: cache.size(),
+                blocker: cache.blocker(),
+                relative: cache.name.into(),
+                path: cache.path,
+                selection: Selection::Review,
+                recovery: Recovery::Cache,
+                warnings: Vec::new(),
+                rule: None,
+            })
+            .collect();
+        folders.sort_by_key(|f| std::cmp::Reverse(f.size.bytes));
+        Ok(folders)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn clean_caches(
+    folders: Vec<PathBuf>,
+    permanent: bool,
+    app: AppHandle,
+) -> Result<Vec<clean::Cleaned>, AppError> {
+    blocking(move || {
+        let known = caches::find(&places(&app)?);
+        let clean_one = |path: PathBuf| {
+            let name = known.iter().find(|c| c.path == path).map(|c| c.name);
+            let relative = name.map_or_else(|| path.clone(), PathBuf::from);
+            let outcome = caches::clean(&known, &path, remover(permanent));
+            if let clean::Outcome::Removed { bytes } = outcome {
+                record(&app, Path::new(CACHES), &relative, bytes, permanent);
+            }
+            clean::Cleaned {
+                path,
+                relative,
+                outcome,
+            }
+        };
+        Ok(folders.into_iter().map(clean_one).collect())
     })
     .await
 }
@@ -502,8 +645,82 @@ async fn git_push(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppEr
 }
 
 #[tauri::command]
-async fn git_pull(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
-    on_project(store, path, |p| Ok(actions::pull(&p.path)?)).await
+async fn git_pull(
+    path: PathBuf,
+    keep_conflicts: bool,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| {
+        Ok(actions::pull(&p.path, keep_conflicts)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_merge(
+    path: PathBuf,
+    branch: String,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| Ok(merge::merge(&p.path, &branch)?)).await
+}
+
+#[tauri::command]
+async fn git_resolve(
+    path: PathBuf,
+    file: String,
+    keep: merge::Keep,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| {
+        Ok(merge::resolve(&p.path, &file, keep)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_finish_merge(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
+    on_project(store, path, |p| Ok(merge::finish(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_abort_merge(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
+    on_project(store, path, |p| Ok(merge::abort(&p.path)?)).await
+}
+
+#[tauri::command]
+async fn git_init(path: PathBuf, store: State<'_, AppStore>) -> Result<(), AppError> {
+    on_project(store, path, |p| Ok(remote::init(&p.path, p.kind)?)).await
+}
+
+#[tauri::command]
+async fn git_connect(
+    path: PathBuf,
+    url: String,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| Ok(remote::connect(&p.path, &url)?)).await
+}
+
+/// Devuelve la carpeta nueva.
+#[tauri::command]
+async fn git_clone(url: String, parent: PathBuf) -> Result<PathBuf, AppError> {
+    blocking(move || Ok(remote::clone(&url, &real_dir(&parent)?)?)).await
+}
+
+/// Abre en el navegador la página para crear un pull request.
+#[tauri::command]
+async fn git_pull_request(
+    path: PathBuf,
+    app: AppHandle,
+    store: State<'_, AppStore>,
+) -> Result<(), AppError> {
+    on_project(store, path, move |p| {
+        let page = remote::current_pull_request(&p.path)?;
+        let opened = app.opener().open_url(page, None::<&str>);
+        opened.map_err(|e| AppError::Internal(e.to_string()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -532,11 +749,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(LoginAttempt::default())
+        .manage(AutoCleaned::default())
         .setup(|app| {
             let file = app.path().app_data_dir()?.join("projects.json");
             let store = Store::open(file)?;
             apply_theme(app.handle(), store.data.theme);
             app.manage(Mutex::new(store));
+            let app = app.handle().clone();
+            std::thread::spawn(move || auto_clean_loop(&app));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -548,6 +768,10 @@ pub fn run() {
             set_sort,
             set_permanent,
             set_rule,
+            set_auto_clean,
+            auto_cleaned,
+            measure_caches,
+            clean_caches,
             last_activity,
             log_in,
             cancel_log_in,
@@ -566,7 +790,15 @@ pub fn run() {
             git_push,
             git_pull,
             git_branches,
-            git_switch
+            git_switch,
+            git_merge,
+            git_resolve,
+            git_finish_merge,
+            git_abort_merge,
+            git_init,
+            git_connect,
+            git_clone,
+            git_pull_request
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar la aplicación");

@@ -68,13 +68,20 @@ write("carreras/Temp/cache", Buffer.alloc(2 * MB));
 write("mundo/Mundo.uproject", "{}");
 write("mundo/Intermediate/cache", Buffer.alloc(4 * MB));
 
+// Una carpeta marcada siempre, para la limpieza automática que toca al abrir.
+write("viejo/package.json", "{}\n");
+write("viejo/node_modules/a.js", Buffer.alloc(MB));
+write("viejo/dist/a.js", "sin regla\n");
+
 const project = (name, kind) => ({ path: path.join(temp, name), name, kind });
 fs.mkdirSync(path.dirname(dataFile), { recursive: true });
 fs.writeFileSync(
   dataFile,
   JSON.stringify({
     language: "es",
-    projects: [project("carreras", "unity"), project("mundo", "unreal"), project("tienda", "web")],
+    projects: [project("carreras", "unity"), project("mundo", "unreal"), project("tienda", "web"), { ...project("viejo", "web"), rules: { node_modules: "always" } }],
+    auto_clean: "weekly",
+    last_auto_clean: 0,
   }),
 );
 
@@ -158,6 +165,10 @@ async function shot(name) {
 try {
   window = await (windows ? openWithWebView2 : openWithDriver)(application);
   console.log("ok  la aplicación abre");
+  await shows("La limpieza automática envió a la papelera 1 MB");
+  expect("la limpieza automática borra lo marcado siempre", !exists("viejo/node_modules"));
+  expect("y no toca lo demás", exists("viejo/dist/a.js"));
+  await click("Cerrar");
   await shows("4 sin commit · 1 sin subir");
   await shows("sin git");
   await click("tienda");
@@ -223,6 +234,28 @@ try {
   await shows("Bajar (0)");
   expect("bajó el archivo nuevo", exists("tienda/precios.txt"));
 
+  // Un commit propio y otro ajeno chocan: se resuelve desde la aplicación.
+  write("otra-copia/precios.txt", "20\n");
+  git("otra-copia", "commit", "-qam", "Subir precios");
+  git("otra-copia", "push", "-q");
+  write("tienda/precios.txt", "30\n");
+  git("tienda", "commit", "-qam", "Otros precios");
+  await click("Consultar servidor");
+  await click("Bajar (1)");
+  await shows("No se cambió nada.");
+  await click("Resolver aquí");
+  await shows("combinación de ramas sin terminar");
+  await click("precios.txt");
+  await shows("<<<<<<<");
+  await shot("conflicto");
+  await click("Usar la otra");
+  await shows("Ya no quedan conflictos");
+  await click("Terminar la combinación");
+  await until("termina la combinación", () => gitText("tienda", "log", "-1", "--format=%P").includes(" "));
+  expect("conserva la versión elegida", fs.readFileSync(path.join(temp, "tienda/precios.txt"), "utf8").trim() === "20");
+  await fill('[aria-label="Unir a esta rama"]', "ofertas");
+  await shows("Subir (2)");
+
   await click("Historial");
   await shows("Agregar portada");
   await click("Agregar portada");
@@ -286,6 +319,24 @@ try {
   await fill('[aria-label="Qué hacer siempre con Temp"]', "always");
   await shows("2 MB seleccionados");
 
+  // Activar git en un proyecto que no lo usaba y conectarlo.
+  await click("mundo");
+  await click("Activar git");
+  await shows("Este repositorio no tiene remoto");
+  expect(".gitignore excluye lo regenerable", fs.readFileSync(path.join(temp, "mundo/.gitignore"), "utf8").includes("/Intermediate/"));
+  await fill('[aria-label="Dirección del repositorio en GitHub o GitLab"]', "https://github.com/ejemplo/mundo.git");
+  await click("Conectar", true);
+  await shows("Subir esta rama");
+  await shot("conectar");
+  await click("Cachés", true);
+  await shows("Cachés del equipo");
+  await until("mide las cachés", () => window.script(`return !document.body.innerText.includes("Midiendo")`));
+  await shot("caches");
+  await click("Clonar", true);
+  await shows("Clonar un repositorio");
+  await shot("clonar");
+  await click("Cancelar", true);
+
   // Lista: filtrar y ordenar.
   const listed = () =>
     window.script(
@@ -296,7 +347,7 @@ try {
   await fill('[aria-label="Filtrar proyectos"]', "");
   await fill(".list-tools select", "activity");
   await shows("Actividad:");
-  await until("los tres vuelven", async () => (await listed()).split(",").length === 3);
+  await until("todos vuelven", async () => (await listed()).split(",").length === 4);
   await shot("lista");
 
   // Ajustes: borrado definitivo, tema oscuro e inglés.

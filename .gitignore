@@ -5,3 +5,8 @@ dist
 .vscode
 .idea
 e2e-capturas
+
+# Paquete de Arch
+packaging/arch/pkg/
+packaging/arch/src/
+*.pkg.tar.zst

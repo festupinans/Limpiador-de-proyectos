@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
 export type Kind = "unity" | "unreal" | "web";
 export type Language = "es" | "en";
 export type Theme = "system" | "light" | "dark";
 export type Sort = "name" | "size" | "activity";
+export type AutoClean = "never" | "weekly" | "monthly";
 /** Lo que el usuario decidió para una carpeta; sin regla decide la aplicación. */
 export type Rule = "always" | "never";
 export type Selection = "auto" | "review";
@@ -18,7 +20,8 @@ export type Recovery =
   | "installDependencies"
   | "installWithoutLock"
   | "runOrBuild"
-  | "webBuild";
+  | "webBuild"
+  | "cache";
 
 export interface Project {
   path: string;
@@ -39,6 +42,7 @@ export interface AppState {
   sort: Sort;
   /** Opción inicial al limpiar: borrar en vez de usar la papelera. */
   permanent: boolean;
+  autoClean: AutoClean;
   account: Account | null;
   canLogIn: boolean;
   projects: Project[];
@@ -119,6 +123,10 @@ export interface GitStatus {
   files: ChangedFile[];
   fileCount: number;
   lastFetch: number | null;
+  /** Hay una combinación de ramas sin terminar. */
+  merging: boolean;
+  /** Página para crear un pull request de esta rama. */
+  pullRequest: string | null;
 }
 
 export interface Branches {
@@ -126,6 +134,9 @@ export interface Branches {
   /** Ramas del servidor que aún no existen en el equipo, como `origin/idea`. */
   remote: string[];
 }
+
+/** Qué versión de un archivo en conflicto se conserva. */
+export type Keep = "mine" | "theirs" | "edited";
 
 export type SwitchTo = "local" | "remote" | "new";
 
@@ -159,6 +170,9 @@ export type ErrorCode =
   | "gitUnfinished"
   | "branchName"
   | "branchExists"
+  | "remoteUrl"
+  | "folderExists"
+  | "gitMarkers"
   | "trash"
   | "git"
   | "loginCancelled"
@@ -185,6 +199,11 @@ export const setLanguage = (language: Language) => invoke<void>("set_language", 
 export const setTheme = (theme: Theme) => invoke<void>("set_theme", { theme });
 export const setSort = (sort: Sort) => invoke<void>("set_sort", { sort });
 export const setPermanent = (permanent: boolean) => invoke<void>("set_permanent", { permanent });
+export const setAutoClean = (autoClean: AutoClean) =>
+  invoke<void>("set_auto_clean", { autoClean });
+/** Bytes que envió a la papelera la limpieza automática desde la última consulta. */
+export const autoCleaned = () => invoke<number>("auto_cleaned");
+export const onAutoCleaned = (action: () => void) => listen("auto-cleaned", action);
 export const setRule = (path: string, folder: string, rule: Rule | null) =>
   invoke<void>("set_rule", { path, folder, rule });
 /** Milisegundos desde 1970, o `null` si no hay archivos propios. */
@@ -195,6 +214,11 @@ export const logOut = () => invoke<void>("log_out");
 export const discoverProjects = (root: string) => invoke<Found[]>("discover_projects", { root });
 export const measureProject = (path: string) => invoke<Folder[]>("measure_project", { path });
 
+/** Nombre con el que se tratan las cachés del equipo, como si fueran un proyecto. */
+export const CACHES = "caches";
+export const measureCaches = () => invoke<Folder[]>("measure_caches");
+export const cleanCaches = (folders: string[], permanent: boolean) =>
+  invoke<Cleaned[]>("clean_caches", { folders, permanent });
 export const cleanFolders = (path: string, folders: string[], permanent: boolean) =>
   invoke<Cleaned[]>("clean_folders", { path, folders, permanent });
 export const cleanupLog = (path: string) => invoke<LogEntry[]>("cleanup_log", { path });
@@ -216,7 +240,21 @@ export const gitCommit = (path: string, message: string, files: ChangedFile[]) =
 export const gitDiscard = (path: string, files: ChangedFile[]) =>
   invoke<void>("git_discard", { path, files: files.map((f) => f.path) });
 export const gitPush = (path: string) => invoke<void>("git_push", { path });
-export const gitPull = (path: string) => invoke<void>("git_pull", { path });
+/** Con `keepConflicts`, los conflictos quedan abiertos para resolverlos. */
+export const gitPull = (path: string, keepConflicts = false) =>
+  invoke<void>("git_pull", { path, keepConflicts });
+export const gitMerge = (path: string, branch: string) =>
+  invoke<void>("git_merge", { path, branch });
+export const gitResolve = (path: string, file: string, keep: Keep) =>
+  invoke<void>("git_resolve", { path, file, keep });
+export const gitFinishMerge = (path: string) => invoke<void>("git_finish_merge", { path });
+export const gitAbortMerge = (path: string) => invoke<void>("git_abort_merge", { path });
+export const gitInit = (path: string) => invoke<void>("git_init", { path });
+export const gitConnect = (path: string, url: string) =>
+  invoke<void>("git_connect", { path, url });
+export const gitClone = (url: string, parent: string) =>
+  invoke<string>("git_clone", { url, parent });
+export const gitPullRequest = (path: string) => invoke<void>("git_pull_request", { path });
 export const gitBranches = (path: string) => invoke<Branches>("git_branches", { path });
 export const gitSwitch = (path: string, branch: string, to: SwitchTo) =>
   invoke<void>("git_switch", { path, branch, to });

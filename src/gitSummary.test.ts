@@ -18,6 +18,8 @@ const summary = (status: Partial<GitStatus>) =>
         files: [],
         fileCount: 0,
         lastFetch: null,
+    merging: false,
+    pullRequest: null,
         ...status,
       },
     },

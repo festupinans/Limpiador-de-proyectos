@@ -1,0 +1,27 @@
+# Crea el paquete para Arch y CachyOS desde este repositorio.
+# Uso, dentro de esta carpeta: makepkg -si
+# Con GOOGLE_CLIENT_SECRET definido, incluye el inicio de sesión con Google.
+pkgname=limpiador-de-proyectos
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Libera espacio en proyectos de Unity, Unreal y web y muestra su estado de git'
+arch=('x86_64')
+url='https://github.com/festupinans/Limpiador-de-proyectos'
+license=('custom')
+depends=('webkit2gtk-4.1' 'gtk3' 'git')
+makedepends=('cargo' 'npm')
+options=('!lto' '!debug')
+
+build() {
+  cd "$startdir/../.."
+  npm ci
+  npm run tauri build -- --no-bundle
+}
+
+package() {
+  cd "$startdir/../.."
+  install -Dm755 "src-tauri/target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 packaging/arch/$pkgname.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/$pkgname.png"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/$pkgname.png"
+}

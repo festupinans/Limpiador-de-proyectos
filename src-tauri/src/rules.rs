@@ -29,6 +29,8 @@ pub enum Recovery {
     InstallWithoutLock,
     RunOrBuild,
     WebBuild,
+    /// Se descarga o se crea otra vez cuando hace falta.
+    Cache,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -22,11 +22,11 @@ pub struct Branches {
     pub remote: Vec<String>,
 }
 
-fn act(root: &Path, args: &[&str]) -> Result<()> {
+pub(crate) fn act(root: &Path, args: &[&str]) -> Result<()> {
     check(execute(root, args, MAX_OUTPUT, ACTION_TIMEOUT)?)
 }
 
-fn check(out: Output) -> Result<()> {
+pub(crate) fn check(out: Output) -> Result<()> {
     if out.code == Some(0) {
         return Ok(());
     }
@@ -179,7 +179,7 @@ pub fn discard(
     Ok(())
 }
 
-fn has_ref(root: &Path, name: &str) -> bool {
+pub(crate) fn has_ref(root: &Path, name: &str) -> bool {
     run(root, &["rev-parse", "--verify", "--quiet", name]).is_ok()
 }
 
@@ -216,8 +216,9 @@ pub fn push(project: &Path) -> Result<()> {
 }
 
 /// Consulta el servidor y trae sus commits a la rama actual. Si no se pueden
-/// combinar sin conflictos, deja todo como estaba.
-pub fn pull(project: &Path) -> Result<()> {
+/// combinar sin conflictos, deja todo como estaba, salvo que `keep_conflicts`
+/// pida dejar la combinación abierta para resolverla.
+pub fn pull(project: &Path, keep_conflicts: bool) -> Result<()> {
     crate::git::fetch(project)?;
     let status = status(project)?;
     let root = &status.root;
@@ -230,15 +231,14 @@ pub fn pull(project: &Path) -> Result<()> {
     if status.ahead == 0 {
         return act(root, &["merge", "--quiet", "--ff-only", "@{upstream}"]);
     }
-    // Con cambios sin commit, deshacer una combinación fallida es arriesgado.
-    let dirty = run(root, &["status", "--porcelain", "--untracked-files=no"])?;
-    if !dirty.is_empty() {
-        return Err(GitError::LocalChanges);
-    }
+    crate::merge::require_clean(root)?;
     let merge = ["merge", "--quiet", "--ff", "--no-edit", "@{upstream}"];
     let result = act(root, &merge);
     if result.is_ok() || !has_ref(root, "MERGE_HEAD") {
         return result;
+    }
+    if keep_conflicts {
+        return Ok(());
     }
     let conflicts = run(root, &["diff", "--name-only", "--diff-filter=U"])?;
     act(root, &["merge", "--abort"])?;
@@ -494,10 +494,10 @@ mod tests {
 
         // Un cambio sin commit en otro archivo no impide bajar.
         write(&b, "notas.txt", "mías\n");
-        pull(&b).unwrap();
+        pull(&b, false).unwrap();
         assert_eq!(read(&b, "uno.txt"), "de a\n");
         assert_eq!(read(&b, "notas.txt"), "mías\n");
-        pull(&b).unwrap();
+        pull(&b, false).unwrap();
     }
 
     #[test]
@@ -532,7 +532,7 @@ main
         assert_eq!(push(&b), Err(GitError::Rejected));
 
         // Sin conflictos, bajar combina los dos y luego se puede subir.
-        pull(&b).unwrap();
+        pull(&b, false).unwrap();
         assert!(b.join("de-a.txt").is_file() && b.join("de-b.txt").is_file());
         push(&b).unwrap();
     }
@@ -546,20 +546,25 @@ main
 
         // Un cambio sin commit en el mismo archivo.
         write(&b, "uno.txt", "sin guardar\n");
-        assert_eq!(pull(&b), Err(GitError::LocalChanges));
+        assert_eq!(pull(&b, false), Err(GitError::LocalChanges));
         assert_eq!(read(&b, "uno.txt"), "sin guardar\n");
 
         // Un commit propio que choca con el del servidor.
         commit_everything(&b, "de b");
         let before = git(&b, &["rev-parse", "HEAD"]);
-        assert_eq!(pull(&b), Err(GitError::Conflicts("uno.txt".into())));
+        assert_eq!(pull(&b, false), Err(GitError::Conflicts("uno.txt".into())));
         assert_eq!(read(&b, "uno.txt"), "sin guardar\n");
         assert_eq!(git(&b, &["rev-parse", "HEAD"]), before);
         assert_eq!(status(&b).unwrap().file_count, 0);
 
+        // Si se pide, los conflictos quedan abiertos para resolverlos.
+        pull(&b, true).unwrap();
+        assert!(status(&b).unwrap().merging);
+        crate::merge::abort(&b).unwrap();
+
         // Commits distintos y, además, trabajo sin commit.
         write(&b, "uno.txt", "otra vez\n");
-        assert_eq!(pull(&b), Err(GitError::LocalChanges));
+        assert_eq!(pull(&b, false), Err(GitError::LocalChanges));
         assert_eq!(read(&b, "uno.txt"), "otra vez\n");
     }
 
@@ -573,7 +578,7 @@ main
         commit_everything(&b, "de b");
         git(&b, &["fetch", "-q"]);
         assert!(crate::testing::try_git(&b, &["merge", "origin/main"]).is_err());
-        assert_eq!(pull(&b), Err(GitError::Unfinished));
+        assert_eq!(pull(&b, false), Err(GitError::Unfinished));
         assert_eq!(commit(&b, "x", &pending(&b)), Err(GitError::Unfinished));
         assert!(has_ref(&b, "MERGE_HEAD"));
     }

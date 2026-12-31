@@ -2,6 +2,7 @@
 
 use crate::detect::ProjectKind;
 use crate::login::Account;
+use crate::schedule::AutoClean;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -95,6 +96,9 @@ pub struct Data {
     pub sort: Sort,
     /// Opción inicial al limpiar: borrar en vez de usar la papelera.
     pub permanent: bool,
+    pub auto_clean: AutoClean,
+    /// Milisegundos desde 1970.
+    pub last_auto_clean: u64,
     /// Quien inició sesión con Google, si alguien lo hizo.
     pub account: Option<Account>,
     pub projects: Vec<Project>,

@@ -226,6 +226,23 @@ fn is_sensitive(name: &str) -> bool {
 
 /// Motivo para no borrar si hay un programa abierto que usa el proyecto.
 pub fn program_using(project: &Path, kind: ProjectKind) -> Option<Blocker> {
+    find_program(|running| uses(project, kind, running))
+}
+
+/// Motivo para no borrar si está abierto alguno de estos programas.
+pub fn program_named(names: &[&str]) -> Option<Blocker> {
+    let is_one = |name: &str| names.contains(&name.to_lowercase().as_str());
+    find_program(|running| {
+        // npm, por ejemplo, es un archivo que ejecuta Node: `node …/npm-cli.js`.
+        running.is(is_one)
+            || running.args.iter().take(4).any(|arg| {
+                let file = arg.rsplit(['/', '\\']).next().unwrap_or(arg);
+                is_one(file.split('.').next().unwrap_or(file))
+            })
+    })
+}
+
+fn find_program(matches: impl Fn(&Running) -> bool) -> Option<Blocker> {
     let mut system = match System::new() {
         Ok(system) => system,
         Err(e) => return Some(Blocker::ProgramsUnknown(e.to_string())),
@@ -254,7 +271,7 @@ pub fn program_using(project: &Path, kind: ProjectKind) -> Option<Blocker> {
                 .collect(),
             cwd: process.cwd().map(Path::to_path_buf),
         };
-        uses(project, kind, &running).then(|| Blocker::InUse(running.label()))
+        matches(&running).then(|| Blocker::InUse(running.label()))
     })
 }
 

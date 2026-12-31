@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Limpiador de proyectos
+Name[en]=Project Cleaner
+Comment=Libera espacio en proyectos de Unity, Unreal y web
+Comment[en]=Free up space in Unity, Unreal and web projects
+Exec=limpiador-de-proyectos
+Icon=limpiador-de-proyectos
+Categories=Development;
+Terminal=false

@@ -3,6 +3,7 @@ import * as api from "./api";
 import type {
   Account,
   AppError,
+  AutoClean,
   Folder,
   Found,
   GitStatus,
@@ -13,7 +14,9 @@ import type {
   Sort,
   Theme,
 } from "./api";
+import { CachesPanel } from "./CachesPanel";
 import { CleanPanel } from "./CleanPanel";
+import { CloneDialog } from "./CloneDialog";
 import { ErrorText } from "./ErrorText";
 import { FoundDialog } from "./FoundDialog";
 import { gitSummary } from "./gitSummary";
@@ -24,6 +27,10 @@ import { filterProjects, sortProjects } from "./projectList";
 import { SettingsDialog } from "./SettingsDialog";
 import { formatSize, sum } from "./size";
 import { SpaceBar } from "./SpaceBar";
+import { unusedProjects } from "./unused";
+
+/** Lo que ocupa el panel principal. */
+type View = "project" | "many" | "unused" | "caches";
 
 export function App() {
   const [language, setLanguage] = useState<Language>("es");
@@ -39,7 +46,11 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [measurements, setMeasurements] = useState<Record<string, Loadable<Folder[]>>>({});
   const [statuses, setStatuses] = useState<Record<string, Loadable<GitStatus>>>({});
-  const [cleaningMany, setCleaningMany] = useState(false);
+  const [view, setView] = useState<View>("project");
+  const [asking, setAsking] = useState(false);
+  const [cloning, setCloning] = useState(false);
+  const [autoCleaned, setAutoCleaned] = useState(0);
+  const [autoClean, setAutoClean] = useState<AutoClean>("never");
   const [found, setFound] = useState<Found[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
@@ -82,6 +93,7 @@ export function App() {
         setTheme(state.theme);
         setSort(state.sort);
         setPermanent(state.permanent);
+        setAutoClean(state.autoClean);
         setAccount(state.account);
         setCanLogIn(state.canLogIn);
         setProjects(state.projects);
@@ -123,9 +135,22 @@ export function App() {
     return () => window.removeEventListener("focus", refresh);
   }, [projects, refreshGit]);
 
+  // La limpieza automática corre aparte: puede terminar antes de abrir la ventana.
+  useEffect(() => {
+    const show = async () => {
+      const bytes = await api.autoCleaned();
+      if (bytes === 0) return;
+      setAutoCleaned((before) => before + bytes);
+      for (const path of requested.current) void measure(path);
+    };
+    const listening = api.onAutoCleaned(() => void show());
+    void show();
+    return () => void listening.then((stop) => stop());
+  }, [measure]);
+
   const select = (path: string) => {
     setSelected(path);
-    setCleaningMany(false);
+    setView("project");
   };
 
   const afterClean = (path: string) => {
@@ -161,6 +186,23 @@ export function App() {
       }
     });
 
+  const clone = (url: string) =>
+    run(async () => {
+      const parent = await api.pickFolder(t.cloneTitle);
+      if (!parent) return;
+      setCloning(true);
+      try {
+        const path = await api.gitClone(url, parent);
+        const inside = await api.discoverProjects(path);
+        // Un repositorio puede tener el proyecto en una carpeta, o varios.
+        const only = inside.length === 1 ? inside[0] : inside.find((p) => p.path === path);
+        if (only) await add([only.path]);
+        else setFound(inside);
+      } finally {
+        setCloning(false);
+      }
+    });
+
   const remove = (path: string) =>
     run(async () => {
       setProjects((await api.removeProject(path)).projects);
@@ -191,6 +233,12 @@ export function App() {
       await api.setPermanent(next);
     });
 
+  const changeAutoClean = (next: AutoClean) =>
+    run(async () => {
+      setAutoClean(next);
+      await api.setAutoClean(next);
+    });
+
   const changeRule = (path: string, folder: Folder, rule: Rule | null) =>
     run(async () => {
       await api.setRule(path, folder.relative, rule);
@@ -210,6 +258,8 @@ export function App() {
   const total = sum(listed.flatMap((m) => (m?.status === "ready" ? m.value : [])));
   const measuring = listed.some((m) => m?.status === "loading");
 
+  const unused = unusedProjects(projects, measurements, activity);
+  const listedFor = view === "unused" ? unused : projects;
   const visible = sortProjects(filterProjects(projects, filter), sort, measurements, activity);
 
   const sizeLabel = (project: Project) => {
@@ -236,11 +286,25 @@ export function App() {
               {measuring && "…"}
             </strong>
             <SpaceBar projects={projects} measurements={measurements} />
-            {projects.length > 1 && (
-              <button aria-current={cleaningMany} onClick={() => setCleaningMany(true)}>
-                {t.cleanMany}
+            <div className="pair">
+              {projects.length > 1 && (
+                <button aria-current={view === "many"} onClick={() => setView("many")}>
+                  {t.cleanMany}
+                </button>
+              )}
+              {(unused.length > 0 || view === "unused") && (
+                <button
+                  aria-current={view === "unused"}
+                  title={t.unusedHint}
+                  onClick={() => setView("unused")}
+                >
+                  {unused.length} {t.unused}
+                </button>
+              )}
+              <button aria-current={view === "caches"} onClick={() => setView("caches")}>
+                {t.caches}
               </button>
-            )}
+            </div>
           </div>
         )}
         {projects.length > 1 && (
@@ -270,7 +334,7 @@ export function App() {
             <li key={project.path}>
               <button
                 className="project"
-                aria-current={project === current && !cleaningMany}
+                aria-current={project === current && view === "project"}
                 title={project.path}
                 onClick={() => select(project.path)}
               >
@@ -301,10 +365,16 @@ export function App() {
             <Icon name="plus" />
             {t.addFolder}
           </button>
-          <button onClick={pickAndSearch} disabled={searching}>
-            <Icon name="search" />
-            {searching ? t.searching : t.search}
-          </button>
+          <div className="pair">
+            <button onClick={pickAndSearch} disabled={searching}>
+              <Icon name="search" />
+              {searching ? t.searching : t.search}
+            </button>
+            <button onClick={() => setAsking(true)} disabled={cloning}>
+              <Icon name="down" />
+              {cloning ? t.cloning : t.clone}
+            </button>
+          </div>
         </footer>
       </aside>
       <main>
@@ -314,13 +384,25 @@ export function App() {
             <button onClick={() => setError(null)}>{t.close}</button>
           </p>
         )}
-        {cleaningMany && projects.length > 1 ? (
+        {autoCleaned > 0 && (
+          <p className="notice" role="status">
+            {t.autoCleaned} {formatSize(autoCleaned, language)}.
+            <button onClick={() => setAutoCleaned(0)}>{t.close}</button>
+          </p>
+        )}
+        {view === "caches" ? (
+          <CachesPanel language={language} permanent={permanent} />
+        ) : view !== "project" && projects.length > 0 ? (
           <section>
             <h2>{t.cleanMany}</h2>
-            <p className="muted">{t.cleanManyHint}</p>
+            <p className="muted">
+              {view === "unused" && `${t.unusedHint} `}
+              {t.cleanManyHint}
+            </p>
             <CleanPanel
+              key={view}
               showNames
-              items={projects
+              items={listedFor
                 .filter((p) => p.exists)
                 .map((project) => ({ project, measurement: measurements[project.path] }))}
               language={language}
@@ -362,16 +444,19 @@ export function App() {
           language={language}
           theme={theme}
           permanent={permanent}
+          autoClean={autoClean}
           account={account}
           canLogIn={canLogIn}
           t={t}
           onLanguage={changeLanguage}
           onTheme={changeTheme}
           onPermanent={changePermanent}
+          onAutoClean={changeAutoClean}
           onAccount={setAccount}
           onClose={() => setSettings(false)}
         />
       )}
+      {asking && <CloneDialog t={t} onClone={clone} onClose={() => setAsking(false)} />}
       {found && (
         <FoundDialog
           found={found}

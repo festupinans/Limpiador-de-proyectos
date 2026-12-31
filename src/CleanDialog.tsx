@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  CACHES,
+  cleanCaches,
   cleanFolders,
   toError,
   type AppError,
@@ -51,7 +53,11 @@ export function CleanDialog({ request, startPermanent, language, onCleaned, onCl
       setCurrent(project.name);
       try {
         const paths = folders.map((f) => f.path);
-        done.push({ project, cleaned: await cleanFolders(project.path, paths, permanent) });
+        const cleaned =
+          project.path === CACHES
+            ? await cleanCaches(paths, permanent)
+            : await cleanFolders(project.path, paths, permanent);
+        done.push({ project, cleaned });
       } catch (e) {
         done.push({ project, cleaned: [], error: toError(e) });
       }

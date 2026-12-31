@@ -1,8 +1,8 @@
 import { useCallback, useState, type FormEvent } from "react";
-import { gitFileDiff, type ChangedFile, type GitStatus } from "./api";
+import { gitFileDiff, type ChangedFile, type GitStatus, type Keep } from "./api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { groupMeta, isNestedRepository, maybeSecret } from "./commitFiles";
 import { DiffView } from "./DiffView";
-import { DiscardDialog } from "./DiscardDialog";
 import { FileName } from "./FileName";
 import type { Texts } from "./i18n";
 import type { GitAction } from "./Repository";
@@ -23,11 +23,12 @@ interface Props {
   t: Texts;
   onDraft: (draft: Draft) => void;
   onCommit: (message: string, files: ChangedFile[]) => void;
+  onResolve: (file: string, keep: Keep) => void;
   onDiscard: (files: ChangedFile[]) => void;
 }
 
 export function Changes(props: Props) {
-  const { project, git, draft, busy, t, onDraft, onCommit, onDiscard } = props;
+  const { project, git, draft, busy, t, onDraft, onCommit, onResolve, onDiscard } = props;
   const [selected, setSelected] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<ChangedFile[] | null>(null);
   const groups = groupMeta(git.files);
@@ -58,30 +59,34 @@ export function Changes(props: Props) {
   return (
     <div className="split">
       <div className="changes">
-        <label className="all">
-          <input type="checkbox" checked={allChosen} onChange={toggleAll} />
-          {t.allFiles}
-        </label>
+        {!git.merging && (
+          <label className="all">
+            <input type="checkbox" checked={allChosen} onChange={toggleAll} />
+            {t.allFiles}
+          </label>
+        )}
         <ul>
           {groups.map((group) => {
             const [f, meta] = group as [ChangedFile, ChangedFile?];
             return (
               <li key={f.path} className="file">
-                <input
-                  type="checkbox"
-                  aria-label={f.path}
-                  checked={isChosen(group)}
-                  disabled={isNestedRepository(f)}
-                  onChange={() =>
-                    onDraft({
-                      ...draft,
-                      chosen: {
-                        ...draft.chosen,
-                        ...Object.fromEntries(group.map((g) => [g.path, !isChosen(group)])),
-                      },
-                    })
-                  }
-                />
+                {!git.merging && (
+                  <input
+                    type="checkbox"
+                    aria-label={f.path}
+                    checked={isChosen(group)}
+                    disabled={isNestedRepository(f)}
+                    onChange={() =>
+                      onDraft({
+                        ...draft,
+                        chosen: {
+                          ...draft.chosen,
+                          ...Object.fromEntries(group.map((g) => [g.path, !isChosen(group)])),
+                        },
+                      })
+                    }
+                  />
+                )}
                 <button
                   className="item"
                   aria-current={f.path === selected}
@@ -101,32 +106,48 @@ export function Changes(props: Props) {
             </li>
           )}
         </ul>
-        <form className="commit" onSubmit={submit}>
-          {conflicted && <p className="warning">{t.conflictHint}</p>}
-          <input
-            aria-label={t.commitTitle}
-            placeholder={t.commitTitle}
-            value={draft.title}
-            onChange={(e) => onDraft({ ...draft, title: e.target.value })}
-          />
-          <textarea
-            aria-label={t.commitDescription}
-            placeholder={t.commitDescription}
-            value={draft.description}
-            onChange={(e) => onDraft({ ...draft, description: e.target.value })}
-          />
-          <button
-            className="primary"
-            disabled={busy !== null || conflicted || !draft.title.trim() || chosen.length === 0}
-          >
-            {t.commitButton} ({chosen.length} {chosen.length === 1 ? t.oneFile : t.files})
-          </button>
-        </form>
+        {/* git no deja elegir archivos sueltos mientras se unen ramas. */}
+        {!git.merging && (
+          <form className="commit" onSubmit={submit}>
+            {conflicted && <p className="warning">{t.conflictHint}</p>}
+            <input
+              aria-label={t.commitTitle}
+              placeholder={t.commitTitle}
+              value={draft.title}
+              onChange={(e) => onDraft({ ...draft, title: e.target.value })}
+            />
+            <textarea
+              aria-label={t.commitDescription}
+              placeholder={t.commitDescription}
+              value={draft.description}
+              onChange={(e) => onDraft({ ...draft, description: e.target.value })}
+            />
+            <button
+              className="primary"
+              disabled={busy !== null || conflicted || !draft.title.trim() || chosen.length === 0}
+            >
+              {t.commitButton} ({chosen.length} {chosen.length === 1 ? t.oneFile : t.files})
+            </button>
+          </form>
+        )}
       </div>
       <div className="content">
         {shown ? (
           <>
-            {shown[0]!.change !== "conflicted" && !isNestedRepository(shown[0]!) && (
+            {git.merging && shown[0]!.change === "conflicted" && (
+              <div className="actions resolve">
+                {(["mine", "theirs", "edited"] as const).map((keep) => (
+                  <button
+                    key={keep}
+                    disabled={busy !== null}
+                    onClick={() => onResolve(shown[0]!.path, keep)}
+                  >
+                    {t.keep[keep]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!git.merging && shown[0]!.change !== "conflicted" && !isNestedRepository(shown[0]!) && (
               <button
                 className="quiet discard"
                 disabled={busy !== null}
@@ -144,8 +165,11 @@ export function Changes(props: Props) {
         )}
       </div>
       {discarding && (
-        <DiscardDialog
-          files={discarding}
+        <ConfirmDialog
+          title={t.discardTitle}
+          hint={t.discardHint}
+          confirm={t.confirmDiscard}
+          files={discarding.map((f) => f.path)}
           t={t}
           onConfirm={() => onDiscard(discarding)}
           onClose={() => setDiscarding(null)}

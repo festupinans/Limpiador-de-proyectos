@@ -17,7 +17,8 @@ interface Props {
   /** Muestra el nombre de cada proyecto; sobra cuando solo hay uno. */
   showNames?: boolean;
   permanent: boolean;
-  onRule: (project: string, folder: Folder, rule: Rule | null) => void;
+  /** Sin esto no se ofrecen reglas: las cachés no las tienen. */
+  onRule?: (project: string, folder: Folder, rule: Rule | null) => void;
   onCleaned: (path: string) => void;
 }
 
@@ -56,12 +57,15 @@ export function CleanPanel(props: Props) {
             language={language}
             isChosen={isChosen}
             onToggle={(f) => setChanged({ ...changed, [f.path]: !isChosen(f) })}
-            onRule={(f, rule) => {
-              // La regla nueva manda sobre lo que se marcó antes a mano.
-              const { [f.path]: _, ...rest } = changed;
-              setChanged(rest);
-              onRule(project.path, f, rule);
-            }}
+            onRule={
+              onRule &&
+              ((f, rule) => {
+                // La regla nueva manda sobre lo que se marcó antes a mano.
+                const { [f.path]: _, ...rest } = changed;
+                setChanged(rest);
+                onRule(project.path, f, rule);
+              })
+            }
           />
         </div>
       ))}
@@ -98,7 +102,7 @@ interface FoldersProps {
   language: Language;
   isChosen: (folder: Folder) => boolean;
   onToggle: (folder: Folder) => void;
-  onRule: (folder: Folder, rule: Rule | null) => void;
+  onRule?: (folder: Folder, rule: Rule | null) => void;
 }
 
 function Folders({ measurement, language, isChosen, onToggle, onRule }: FoldersProps) {
@@ -156,21 +160,23 @@ function Folders({ measurement, language, isChosen, onToggle, onRule }: FoldersP
                     </span>
                   )
                 )}
-                <select
-                  className={`rule ${folder.rule ?? "default"}`}
-                  aria-label={`${t.ruleFor} ${folder.relative}`}
-                  value={folder.rule ?? "default"}
-                  onChange={(e) => {
-                    const value = e.target.value as Rule | "default";
-                    onRule(folder, value === "default" ? null : value);
-                  }}
-                >
-                  {(["default", "always", "never"] as const).map((name) => (
-                    <option key={name} value={name}>
-                      {t.ruleName[name]}
-                    </option>
-                  ))}
-                </select>
+                {onRule && (
+                  <select
+                    className={`rule ${folder.rule ?? "default"}`}
+                    aria-label={`${t.ruleFor} ${folder.relative}`}
+                    value={folder.rule ?? "default"}
+                    onChange={(e) => {
+                      const value = e.target.value as Rule | "default";
+                      onRule(folder, value === "default" ? null : value);
+                    }}
+                  >
+                    {(["default", "always", "never"] as const).map((name) => (
+                      <option key={name} value={name}>
+                        {t.ruleName[name]}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </td>
               <td>
                 {folder.blocker ? (

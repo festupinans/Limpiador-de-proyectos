@@ -41,6 +41,11 @@ pub enum GitError {
     Unfinished,
     BranchName,
     BranchExists,
+    /// La dirección del repositorio no es válida.
+    RemoteUrl,
+    FolderExists(String),
+    /// El archivo aún tiene las marcas de conflicto de git.
+    Markers(String),
     /// La papelera no pudo guardar la copia de un archivo.
     Trash(String),
     Failed(String),
@@ -86,6 +91,10 @@ pub struct Status {
     pub file_count: usize,
     /// Última consulta al servidor, en milisegundos desde 1970.
     pub last_fetch: Option<u64>,
+    /// Hay una combinación de ramas sin terminar.
+    pub merging: bool,
+    /// Página para crear un pull request de esta rama.
+    pub pull_request: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -260,6 +269,10 @@ pub fn status(project: &Path) -> Result<Status> {
         status.ahead = count(&root, &local_range(&root))?;
     }
     status.last_fetch = last_fetch(&root);
+    status.merging = run(&root, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_ok();
+    if let Some(upstream) = &status.upstream {
+        status.pull_request = crate::remote::pull_request(&root, upstream);
+    }
     status.root = root;
     Ok(status)
 }

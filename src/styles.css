@@ -87,7 +87,9 @@ aside header button { padding: 6px 9px; }
 aside footer { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--border); }
 .total { display: grid; gap: 2px; padding: 4px 16px 16px; }
 .total strong { font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.total button { margin-top: 10px; }
+.total .pair { margin-top: 10px; }
+.pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair button { flex: 1 1 auto; }
 .total button[aria-current="true"] { border-color: var(--accent); background: var(--accent-back); }
 .space-bar { display: flex; gap: 2px; height: 8px; margin-top: 8px; border-radius: 4px; overflow: hidden; background: var(--border); }
 .space-bar span { flex-basis: 3px; transition: flex-grow 0.4s ease-out; }
@@ -190,6 +192,12 @@ meter::-webkit-meter-optimum-value { border-radius: 2px; background: var(--accen
   color: var(--danger);
   background: var(--removed-back);
 }
+.notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 7px; background: var(--accent-back); }
+.merge-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--review-back); }
+.merge-bar > p { flex: 1; min-width: 200px; }
+.resolve { padding: 10px; border-bottom: 1px solid var(--border); }
+.connect input { flex: 1; max-width: 420px; }
+.clone { display: grid; gap: 12px; }
 .error button { color: var(--text); }
 
 dialog {

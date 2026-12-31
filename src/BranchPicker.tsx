@@ -8,11 +8,12 @@ interface Props {
   git: GitStatus;
   busy: boolean;
   t: Texts;
+  onMerge: (branch: string) => void;
   onSwitch: (branch: string, to: SwitchTo) => Promise<boolean>;
 }
 
 /** Muestra la rama actual, cambia a otra o crea una nueva. */
-export function BranchPicker({ project, git, busy, t, onSwitch }: Props) {
+export function BranchPicker({ project, git, busy, t, onMerge, onSwitch }: Props) {
   const [branches, setBranches] = useState<Branches>({ local: [], remote: [] });
   const [name, setName] = useState<string | null>(null);
 
@@ -63,24 +64,43 @@ export function BranchPicker({ project, git, busy, t, onSwitch }: Props) {
     else void onSwitch(value.slice(split + 1), to);
   };
   const others = branches.local.filter((b) => b !== git.branch);
+  const canMerge = git.branch && git.hasCommits && !git.merging;
+  const mergeable = canMerge ? [...others, ...branches.remote] : [];
   return (
-    <label className="actions">
-      <Icon name="branch" />
-      {t.branch}
-      <select
-        value={`local:${git.branch ?? ""}`}
-        disabled={busy}
-        onChange={(e) => choose(e.target.value)}
-      >
-        <option value={`local:${git.branch ?? ""}`}>{git.branch ?? t.detached}</option>
-        {others.length > 0 && (
-          <optgroup label={t.onThisComputer}>{others.map(option("local"))}</optgroup>
-        )}
-        {branches.remote.length > 0 && (
-          <optgroup label={t.onServer}>{branches.remote.map(option("remote"))}</optgroup>
-        )}
-        <option value="new:">{t.newBranch}</option>
-      </select>
-    </label>
+    <>
+      <label className="actions">
+        <Icon name="branch" />
+        {t.branch}
+        <select
+          value={`local:${git.branch ?? ""}`}
+          disabled={busy}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value={`local:${git.branch ?? ""}`}>{git.branch ?? t.detached}</option>
+          {others.length > 0 && (
+            <optgroup label={t.onThisComputer}>{others.map(option("local"))}</optgroup>
+          )}
+          {branches.remote.length > 0 && (
+            <optgroup label={t.onServer}>{branches.remote.map(option("remote"))}</optgroup>
+          )}
+          <option value="new:">{t.newBranch}</option>
+        </select>
+      </label>
+      {mergeable.length > 0 && (
+        <select
+          aria-label={t.mergeInto}
+          value=""
+          disabled={busy}
+          onChange={(e) => onMerge(e.target.value)}
+        >
+          <option value="">{t.mergeBranch}</option>
+          {mergeable.map((branch) => (
+            <option key={branch} value={branch}>
+              {branch}
+            </option>
+          ))}
+        </select>
+      )}
+    </>
   );
 }

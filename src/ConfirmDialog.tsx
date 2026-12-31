@@ -1,30 +1,36 @@
 import { useEffect, useRef } from "react";
-import type { ChangedFile } from "./api";
 import type { Texts } from "./i18n";
 
 interface Props {
-  files: ChangedFile[];
+  title: string;
+  hint: string;
+  confirm: string;
+  /** Archivos a los que afecta. */
+  files?: string[];
   t: Texts;
   onConfirm: () => void;
   onClose: () => void;
 }
 
-export function DiscardDialog({ files, t, onConfirm, onClose }: Props) {
+/** Pide confirmar una acción que descarta trabajo. */
+export function ConfirmDialog({ title, hint, confirm, files, t, onConfirm, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
   return (
-    <dialog ref={dialog} aria-labelledby="discard-title" onClose={onClose}>
-      <h2 id="discard-title">{t.discardTitle}</h2>
-      <ul>
-        {files.map((f) => (
-          <li key={f.path} className="path">
-            {f.path}
-          </li>
-        ))}
-      </ul>
-      <p>{t.discardHint}</p>
+    <dialog ref={dialog} aria-labelledby="confirm-title" onClose={onClose}>
+      <h2 id="confirm-title">{title}</h2>
+      {files && (
+        <ul>
+          {files.map((file) => (
+            <li key={file} className="path">
+              {file}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>{hint}</p>
       <footer>
         <button onClick={() => dialog.current?.close()}>{t.cancel}</button>
         <button
@@ -34,7 +40,7 @@ export function DiscardDialog({ files, t, onConfirm, onClose }: Props) {
             onConfirm();
           }}
         >
-          {t.confirmDiscard}
+          {confirm}
         </button>
       </footer>
     </dialog>

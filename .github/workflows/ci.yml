@@ -24,6 +24,8 @@ jobs:
     env:
       # Sin este valor la aplicación funciona igual, pero no ofrece iniciar sesión.
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      # Solo sirve para compilar varias veces seguidas, y llena la caché.
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -41,8 +43,7 @@ jobs:
           path: |
             ~/.cargo/registry
             src-tauri/target
-          key: rust-${{ matrix.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: rust-${{ matrix.os }}-
+          key: rust2-${{ matrix.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci
       - run: npm test
       - run: npm run build
