@@ -14,6 +14,7 @@ Las cinco etapas del plan están programadas. La aplicación permite:
 - Limpiar cada semana o cada mes, solo las carpetas marcadas siempre y solo a la papelera.
 - Avisar de los proyectos sin cambios en tres meses que ocupan más de 1 GB.
 - Filtrar los proyectos y ordenarlos por nombre, espacio o última actividad.
+- Avisar cuando hay una versión nueva. Para saberlo, consulta GitHub al abrir, sin enviar datos tuyos.
 - Elegir idioma (español o inglés) y tema (claro, oscuro o el del sistema).
 - Hacer commit de los archivos elegidos, subir, bajar y cambiar o crear ramas.
 - Activar git en un proyecto, conectarlo con un servidor y abrir la página para crear un pull request.
@@ -60,6 +61,13 @@ En Arch y CachyOS, `makepkg -si` dentro de `packaging/arch` compila e instala la
 
 Para ofrecer el inicio de sesión, define `GOOGLE_CLIENT_SECRET` al compilar, con el secreto del [cliente de escritorio de Google](https://developers.google.com/identity/protocols/oauth2/native-app). GitHub Actions lo toma del secreto del repositorio con ese nombre.
 
+## Publicar una versión
+
+1. Cambia el número en `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` y `packaging/arch/PKGBUILD`.
+2. Crea y sube la etiqueta: `git tag v0.2.0 && git push origin v0.2.0`.
+
+GitHub Actions prueba la aplicación, crea los instaladores y los publica en la página de versiones.
+
 ## Organización
 
 | Archivo | Contenido |
@@ -76,6 +84,7 @@ Para ofrecer el inicio de sesión, define `GOOGLE_CLIENT_SECRET` al compilar, co
 | `src-tauri/src/clean.rs` | Comprueba de nuevo y borra |
 | `src-tauri/src/caches.rs` | Cachés compartidas por todos los proyectos |
 | `src-tauri/src/schedule.rs` | Cuándo toca la limpieza automática y qué incluye |
+| `src-tauri/src/update.rs` | Avisa de versiones nuevas |
 | `src-tauri/src/trash.rs` | Papelera de Windows y Linux |
 | `src-tauri/src/store.rs` | Guarda la lista, los ajustes y el registro de limpieza |
 | `packaging/arch/` | Paquete para Arch y CachyOS |

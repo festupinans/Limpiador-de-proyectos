@@ -14,6 +14,7 @@ mod store;
 #[cfg(test)]
 mod testing;
 mod trash;
+mod update;
 
 use detect::Found;
 use git::GitError;
@@ -321,6 +322,18 @@ fn set_rule(
             };
         }
     })
+}
+
+/// Número de la versión nueva, si hay una publicada.
+#[tauri::command]
+async fn new_version() -> Result<Option<String>, AppError> {
+    blocking(|| Ok(update::newer())).await
+}
+
+#[tauri::command(async)]
+fn open_downloads(app: AppHandle) -> Result<(), AppError> {
+    let opened = app.opener().open_url(update::DOWNLOADS, None::<&str>);
+    opened.map_err(|e| AppError::Internal(e.to_string()))
 }
 
 /// Abre el navegador y espera a que la persona inicie sesión con Google.
@@ -773,6 +786,8 @@ pub fn run() {
             measure_caches,
             clean_caches,
             last_activity,
+            new_version,
+            open_downloads,
             log_in,
             cancel_log_in,
             log_out,

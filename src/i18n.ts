@@ -39,6 +39,8 @@ const es = {
   >,
   autoCleanHint:
     "Solo borra las carpetas con la regla «Marcar siempre», y siempre a la papelera. La aplicación debe estar abierta.",
+  newVersion: "Hay una versión nueva:",
+  download: "Ver descarga",
   autoCleaned: "La limpieza automática envió a la papelera",
   clone: "Clonar",
   cloning: "Clonando…",
@@ -290,6 +292,8 @@ const en: Texts = {
   autoCleanName: { never: "Never", weekly: "Every week", monthly: "Every month" },
   autoCleanHint:
     "Only deletes folders with the “Always select” rule, and always to the trash. The app must be open.",
+  newVersion: "There is a new version:",
+  download: "See download",
   autoCleaned: "Automatic cleanup moved to the trash",
   clone: "Clone",
   cloning: "Cloning…",

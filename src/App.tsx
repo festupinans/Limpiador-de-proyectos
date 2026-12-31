@@ -50,6 +50,7 @@ export function App() {
   const [asking, setAsking] = useState(false);
   const [cloning, setCloning] = useState(false);
   const [autoCleaned, setAutoCleaned] = useState(0);
+  const [newVersion, setNewVersion] = useState<string | null>(null);
   const [autoClean, setAutoClean] = useState<AutoClean>("never");
   const [found, setFound] = useState<Found[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -102,6 +103,10 @@ export function App() {
         setProjects([]);
         setError(api.toError(e));
       });
+  }, []);
+
+  useEffect(() => {
+    api.newVersion().then(setNewVersion).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -382,6 +387,17 @@ export function App() {
           <p className="error" role="alert">
             <ErrorText error={error} t={t} />
             <button onClick={() => setError(null)}>{t.close}</button>
+          </p>
+        )}
+        {newVersion && (
+          <p className="notice" role="status">
+            {t.newVersion} {newVersion}
+            <span className="actions">
+              <button className="primary" onClick={() => run(api.openDownloads)}>
+                {t.download}
+              </button>
+              <button onClick={() => setNewVersion(null)}>{t.close}</button>
+            </span>
           </p>
         )}
         {autoCleaned > 0 && (

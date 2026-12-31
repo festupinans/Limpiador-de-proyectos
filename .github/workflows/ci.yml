@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Una etiqueta como v0.2.0 publica esa versión.
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -104,3 +106,23 @@ jobs:
           name: capturas-${{ runner.os }}
           if-no-files-found: ignore
           path: e2e-capturas
+
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Comprobar que la etiqueta coincide con la versión
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version src-tauri/tauri.conf.json)"
+      - name: Descargar los instaladores de esta ejecución
+        run: gh run download "$GITHUB_RUN_ID" --pattern 'instalador-*' --dir instaladores
+      - name: Publicar la versión
+        run: |
+          mapfile -t files < <(find instaladores -type f)
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

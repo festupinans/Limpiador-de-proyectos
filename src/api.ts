@@ -208,6 +208,9 @@ export const setRule = (path: string, folder: string, rule: Rule | null) =>
   invoke<void>("set_rule", { path, folder, rule });
 /** Milisegundos desde 1970, o `null` si no hay archivos propios. */
 export const lastActivity = (path: string) => invoke<number | null>("last_activity", { path });
+/** Número de la versión nueva, si hay una publicada. */
+export const newVersion = () => invoke<string | null>("new_version");
+export const openDownloads = () => invoke<void>("open_downloads");
 export const logIn = () => invoke<Account>("log_in");
 export const cancelLogIn = () => invoke<void>("cancel_log_in");
 export const logOut = () => invoke<void>("log_out");
